@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { t } from '../../i18n';
 import { connectorFor } from '../../transport';
 import { VentControlClient } from './client';
+import { pushSample, timeAverage, type Sample } from './average';
 import type { VentStatus } from './protocol';
 
 const POLL_MS = 1500;
@@ -19,6 +21,10 @@ export function useVentControl(host: string) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const clientRef = useRef<VentControlClient | null>(null);
+  const heaterSamples = useRef<Sample[]>([]);
+  const kwSamples = useRef<Sample[]>([]);
+  const [heaterAvg, setHeaterAvg] = useState<number | null>(null);
+  const [heaterKwAvg, setHeaterKwAvg] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     const client = clientRef.current;
@@ -26,6 +32,13 @@ export function useVentControl(host: string) {
     try {
       const s = await client.status();
       if (clientRef.current !== client) return;
+      const now = Date.now();
+      heaterSamples.current = pushSample(heaterSamples.current, { t: now, v: s.heaterPercent });
+      setHeaterAvg(timeAverage(heaterSamples.current, now));
+      // kW × 1000 so the integer average keeps watt precision
+      kwSamples.current = pushSample(kwSamples.current, { t: now, v: s.heaterKw * 1000 });
+      const w = timeAverage(kwSamples.current, now);
+      setHeaterKwAvg(w === null ? null : w / 1000);
       setStatus(s);
       setConnection('online');
       setError(null);
@@ -89,13 +102,17 @@ export function useVentControl(host: string) {
   /** Direct access for features with their own state (schedule). */
   const withClient = useCallback(<T,>(fn: (c: VentControlClient) => Promise<T>): Promise<T> => {
     const client = clientRef.current;
-    if (!client) return Promise.reject(new Error('Нет подключения'));
+    if (!client) return Promise.reject(new Error(t('Нет подключения')));
     return fn(client);
   }, []);
 
   return {
     withClient,
     status,
+    /** Heater power averaged over the last minute, % (null until ~5 s of data). */
+    heaterAvg,
+    /** Heater electric power averaged over the last minute, kW. */
+    heaterKwAvg,
     connection,
     error,
     busy,

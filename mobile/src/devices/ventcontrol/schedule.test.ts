@@ -33,7 +33,7 @@ test('decodes the schedule set in the official app (Monday)', () => {
   assert.ok(mon.includes('06:05 Включить'));
   assert.ok(mon.includes('08:05 Выключить'));
   assert.ok(mon.includes('09:05 Температура · 14 °C'));
-  assert.ok(mon.includes('05:05 Рециркуляция макс · 15 °C'));
+  assert.ok(mon.includes('05:05 Рециркуляция макс · 15 %'));
   // Tuesday event was deleted ("НЕТ"): action 0, value kept.
   assert.equal(s[1][2].action, Action.none);
   assert.equal(s[1][2].value, 21);
@@ -83,4 +83,30 @@ test('quick daily plan and copying days', async () => {
   assert.equal(describeDays([5, 6]), 'Сб, Вс');
   assert.equal(describeDays([0, 2, 4]), 'Пн, Ср, Пт');
   assert.equal(describeDays([0, 1, 2, 3, 4, 5, 6]), 'Каждый день');
+});
+
+test('typed time parsing', async () => {
+  const { parseTime } = await import('./schedule');
+  assert.deepEqual(parseTime('7'), { hour: 7, minute: 0 });
+  assert.deepEqual(parseTime('730'), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTime('0730'), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTime('7:30'), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTime('19.05'), { hour: 19, minute: 5 });
+  assert.deepEqual(parseTime(' 23 59 '), { hour: 23, minute: 59 });
+  assert.equal(parseTime('24:00'), null);
+  assert.equal(parseTime('12:60'), null);
+  assert.equal(parseTime('abc'), null);
+  assert.equal(parseTime(''), null);
+});
+
+test('power action (code 4) as set in the official app', async () => {
+  const { decodeEvent, encodeEvent, describeEvent: describe, Action: A } = await import('./schedule');
+  // Read back from the controller: Monday 03:05 «Мощность 90 %»
+  const e = { action: 4, value: 90, hour: 3, minute: 5 };
+  assert.equal(A.power, 4);
+  assert.equal(describe(e), 'Мощность · 90 %');
+  const [a, b] = encodeEvent(e);
+  assert.equal(a, (90 << 8) | 4);
+  assert.equal(b, 0x0503);
+  assert.deepEqual(decodeEvent(a, b), e);
 });

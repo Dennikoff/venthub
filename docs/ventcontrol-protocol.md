@@ -92,9 +92,9 @@ Captured from the official app 2026‑12‑13 (`~/Desktop/vent-schedule.pcap`), 
 | 1 | Включить установку | 0xFF |
 | 2 | Выключить | 0xFF |
 | 3 | Задать температуру | °C (plain, no +30 offset) |
-| 4 | not seen yet (probably speed) | ? |
-| 5 | Рециркуляция макс | °C |
-| 6 | Рециркуляция мин | °C |
+| 4 | Установить мощность (verified 2026‑12‑13) | supply fan speed, % (e.g. 90) |
+| 5 | Рециркуляция макс (sets the max recirculation limit, holding 4) | % |
+| 6 | Рециркуляция мин (sets the min recirculation limit, holding 3) | % |
 
 There is **no "schedule enabled" flag** in the controller. Our app's master switch = write all actions as 0 (times kept)
 and keep the real schedule on the phone; switching on writes it back.
@@ -139,3 +139,14 @@ Corrections to the guesses above (the app code follows the official map, see `mo
 - input 21 = electric heater PWM, 22–24 phase current ADC (A = v/25.4; 0xFFFF on our unit = no sensors),
   25 bit field (bit 12 filter alarm, bit 11 pump alarm, bit 2 damper relay, bit 9 heater contactor, bit 13 timer).
 - The doc marks holding 0x2F–0x8B as "panel only"; the Wi‑Fi module uses 48–55 (clock) and 56–139 (schedule) there.
+
+Our unit has no recirculation damper: input 37 (recirculation type) = 1 «Нет», so actions 5/6 have no effect on it; the app hides them.
+
+## Heater power and airflow
+- Input 28 = heater stage powers in kW (low byte stage 1 smooth, high byte stage 2), input 30 = stages 3/4.
+  Our unit: 0x0101 → 1 kW + 1 kW. Stage 1 follows the 0–10 V output assigned to «Электричество» (ours Y1)
+  while the contactor (flag bit 9) is on; stages 2–4 are relays (flag bits 3–5).
+- The output is driven in on/off pulses (0 ↔ 255 every few seconds), so the instantaneous value is 0 or 100 %.
+  The app shows a 60 s time‑weighted average. Measured 2026‑12‑13 at supply 10 °C / setpoint 10 °C: 25 % ≈ 0.25 kW.
+- The controller has **no airflow measurement**. The app estimates airflow as rated airflow at 100 % (entered by the
+  user from the unit's passport) × fan output %.

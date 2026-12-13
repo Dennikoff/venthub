@@ -8,6 +8,8 @@
  * Event register B: high byte = minutes (BCD), low byte = hours (BCD).
  */
 
+import { t } from '../../i18n';
+
 export const SCHEDULE_START = 56;
 export const DAYS = 7;
 export const EVENTS_PER_DAY = 6;
@@ -21,11 +23,18 @@ export const SCHEDULE_BLOCKS = [
 export const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 export const DAY_NAMES_LONG = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 
+/** Translated day names (call during render). */
+export const dayName = (i: number) => t(DAY_NAMES[i]);
+export const dayNameLong = (i: number) => t(DAY_NAMES_LONG[i]);
+export const actionLabel = (code: number) => (ACTIONS[code] ? t(ACTIONS[code].label) : t('Действие {code}', { code }));
+
 export const Action = {
   none: 0,
   on: 1,
   off: 2,
   temperature: 3,
+  /** «Установить мощность», value = supply fan speed % (verified 2026‑12‑13). */
+  power: 4,
   recircMax: 5,
   recircMin: 6,
 } as const;
@@ -33,26 +42,30 @@ export const Action = {
 export interface ActionInfo {
   label: string;
   /** Unit of the value, or null when the action takes no value. */
-  unit: '°C' | null;
+  unit: '°C' | '%' | null;
   min?: number;
   max?: number;
   default?: number;
+  step?: number;
 }
 
-/** Known action codes. Code 4 never appeared in captures — kept raw if found. */
+/** Action codes as used by the official app. */
 export const ACTIONS: Record<number, ActionInfo> = {
   [Action.none]: { label: 'Нет', unit: null },
   [Action.on]: { label: 'Включить', unit: null },
   [Action.off]: { label: 'Выключить', unit: null },
   [Action.temperature]: { label: 'Температура', unit: '°C', min: 10, max: 30, default: 18 },
-  [Action.recircMax]: { label: 'Рециркуляция макс', unit: '°C', min: 10, max: 30, default: 20 },
-  [Action.recircMin]: { label: 'Рециркуляция мин', unit: '°C', min: 10, max: 30, default: 20 },
+  [Action.power]: { label: 'Мощность', unit: '%', min: 20, max: 100, default: 50, step: 10 },
+  // Change the recirculation limits (holding 4 / holding 3 in the official map), percent
+  [Action.recircMax]: { label: 'Рециркуляция макс', unit: '%', min: 10, max: 100, default: 50, step: 10 },
+  [Action.recircMin]: { label: 'Рециркуляция мин', unit: '%', min: 0, max: 90, default: 20, step: 10 },
 };
 
 export const EDITABLE_ACTIONS = [
   Action.on,
   Action.off,
   Action.temperature,
+  Action.power,
   Action.recircMax,
   Action.recircMin,
   Action.none,
@@ -113,7 +126,7 @@ export const formatTime = (e: Pick<ScheduleEvent, 'hour' | 'minute'>) =>
 
 export function describeEvent(e: ScheduleEvent): string {
   const info = ACTIONS[e.action];
-  const label = info?.label ?? `Действие ${e.action}`;
+  const label = actionLabel(e.action);
   if (e.value === null || (info && !info.unit)) return label;
   return `${label} · ${e.value}${info?.unit ? ` ${info.unit}` : ''}`;
 }
@@ -182,8 +195,8 @@ export function copyDay(schedule: Schedule, from: number, to: number[]): Schedul
 /** "Пн–Пт", "Сб, Вс", "Пн, Ср, Пт", "Каждый день". */
 export function describeDays(days: number[]): string {
   const sorted = [...new Set(days)].sort((a, b) => a - b);
-  if (sorted.length === 7) return 'Каждый день';
-  if (sorted.length === 0) return 'Дни не выбраны';
+  if (sorted.length === 7) return t('Каждый день');
+  if (sorted.length === 0) return t('Дни не выбраны');
   const parts: string[] = [];
   let start = sorted[0];
   let prev = sorted[0];
@@ -192,8 +205,41 @@ export function describeDays(days: number[]): string {
       prev = d;
       continue;
     }
-    parts.push(prev - start >= 2 ? `${DAY_NAMES[start]}–${DAY_NAMES[prev]}` : start === prev ? DAY_NAMES[start] : `${DAY_NAMES[start]}, ${DAY_NAMES[prev]}`);
+    parts.push(
+      prev - start >= 2
+        ? `${dayName(start)}–${dayName(prev)}`
+        : start === prev
+          ? dayName(start)
+          : `${dayName(start)}, ${dayName(prev)}`,
+    );
     start = prev = d;
   }
   return parts.join(', ');
+}
+
+/**
+ * Parses a typed time: "7" → 07:00, "730" → 07:30, "0730", "7:30", "19.30", "19 30".
+ * Returns null when it is not a valid time of day.
+ */
+export function parseTime(text: string): { hour: number; minute: number } | null {
+  const t = text.trim();
+  let hour: number;
+  let minute: number;
+  const sep = t.match(/^(\d{1,2})\D+(\d{1,2})$/);
+  if (sep) {
+    hour = Number(sep[1]);
+    minute = Number(sep[2]);
+  } else if (/^\d{1,4}$/.test(t)) {
+    if (t.length <= 2) {
+      hour = Number(t);
+      minute = 0;
+    } else {
+      hour = Number(t.slice(0, t.length - 2));
+      minute = Number(t.slice(-2));
+    }
+  } else {
+    return null;
+  }
+  if (hour > 23 || minute > 59) return null;
+  return { hour, minute };
 }

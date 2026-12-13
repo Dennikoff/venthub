@@ -13,7 +13,8 @@
         "NSLocalNetworkUsageDescription": "Приложению нужен доступ к локальной сети, чтобы управлять приточкой и другими устройствами дома.",
         "CFBundleDevelopmentRegion": "ru",
         "CFBundleLocalizations": [
-          "ru"
+          "ru",
+          "en"
         ],
         "CFBundleAllowMixedLocalizations": true,
         "ITSAppUsesNonExemptEncryption": false
@@ -46,8 +47,13 @@
           "resizeMode": "contain",
           "backgroundColor": "#0F172A"
         }
-      ]
+      ],
+      "expo-localization"
     ],
-    "backgroundColor": "#0F172A"
+    "backgroundColor": "#0F172A",
+    "locales": {
+      "ru": "./locales/ru.json",
+      "en": "./locales/en.json"
+    }
   }
 }

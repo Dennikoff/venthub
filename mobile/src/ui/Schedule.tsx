@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { t } from '../i18n';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,7 +16,9 @@ import {
   ACTIONS,
   Action,
   DAY_NAMES,
-  DAY_NAMES_LONG,
+  dayName,
+  dayNameLong,
+  actionLabel,
   EDITABLE_ACTIONS,
   EVENTS_PER_DAY,
   applyDailyPlan,
@@ -32,7 +35,7 @@ import {
 } from '../devices/ventcontrol/schedule';
 import type { useSchedule } from '../devices/ventcontrol/useSchedule';
 import * as Haptics from 'expo-haptics';
-import { Card, IconButton, Label, tap, type IconName } from './components';
+import { Card, IconButton, Label, TimeInput, tap, type IconName } from './components';
 import { CopyDay, QuickSetup } from './ScheduleQuick';
 import { font, icon, radius, space, useColors, type Colors } from './theme';
 
@@ -42,32 +45,49 @@ const ACTION_ICONS: Record<number, IconName> = {
   [Action.on]: 'power',
   [Action.off]: 'power-off',
   [Action.temperature]: 'thermometer',
+  [Action.power]: 'fan',
   [Action.recircMax]: 'sync',
   [Action.recircMin]: 'sync',
   [Action.none]: 'close-circle-outline',
 };
 
+/** Switch‑on is green, switch‑off is red everywhere; other actions stay neutral. */
+export function actionColor(action: number, c: Colors, fallback: string): string {
+  if (action === Action.on) return c.accent;
+  if (action === Action.off) return c.danger;
+  return fallback;
+}
+
 function nextLabel(schedule: Schedule) {
   const n = nextEvent(schedule, new Date());
-  if (!n) return 'Нет событий';
-  const when = n.offset === 0 ? 'сегодня' : n.offset === 1 ? 'завтра' : DAY_NAMES[n.day];
-  return `Далее: ${when} в ${formatTime(n.event)} · ${describeEvent(n.event)}`;
+  if (!n) return t('Нет событий');
+  const when = n.offset === 0 ? t('сегодня') : n.offset === 1 ? t('завтра') : dayName(n.day);
+  return t('Далее: {when} в {p0} · {p1}', { when, p0: formatTime(n.event), p1: describeEvent(n.event) });
 }
 
 /** Card on the main screen: one-tap master switch + next event. */
-export function ScheduleCard({ sch, disabled }: { sch: ScheduleState; disabled: boolean }) {
+export function ScheduleCard({
+  sch,
+  disabled,
+  hasRecirculation,
+}: {
+  sch: ScheduleState;
+  disabled: boolean;
+  /** Hide recirculation actions for units without a recirculation damper. */
+  hasRecirculation: boolean;
+}) {
   const c = useColors();
   const [open, setOpen] = useState(false);
 
   const subtitle = sch.loading
-    ? 'Загрузка…'
+    ? t('Загрузка…')
     : !sch.schedule
-      ? (sch.error ?? 'Нет данных')
+      ? (sch.error ?? t('Нет данных'))
       : sch.enabled
         ? nextLabel(sch.schedule)
         : sch.canEnable
-          ? 'Выключено · события сохранены'
-          : 'Нет событий';
+          ? t('Выключено · события сохранены')
+          : t('Нет событий');
 
   return (
     <Card>
@@ -75,7 +95,7 @@ export function ScheduleCard({ sch, disabled }: { sch: ScheduleState; disabled: 
         <Pressable
           style={styles.cardMain}
           accessibilityRole="button"
-          accessibilityLabel="Открыть расписание"
+          accessibilityLabel={t('Открыть расписание')}
           accessibilityHint={subtitle}
           disabled={!sch.schedule}
           onPress={() => {
@@ -85,7 +105,7 @@ export function ScheduleCard({ sch, disabled }: { sch: ScheduleState; disabled: 
         >
           <View style={styles.row}>
             <MaterialCommunityIcons name="calendar-clock" size={icon.sm} color={c.muted} />
-            <Label>Расписание</Label>
+            <Label>{t('Расписание')}</Label>
             <MaterialCommunityIcons name="chevron-right" size={icon.sm} color={c.muted} />
           </View>
           <Text style={[styles.cardSubtitle, { color: c.foreground }]} numberOfLines={2}>
@@ -96,7 +116,7 @@ export function ScheduleCard({ sch, disabled }: { sch: ScheduleState; disabled: 
           <ActivityIndicator color={c.muted} />
         ) : (
           <Switch
-            accessibilityLabel="Расписание"
+            accessibilityLabel={t('Расписание')}
             value={sch.enabled}
             disabled={disabled || sch.loading || !sch.canEnable}
             onValueChange={(v) => {
@@ -114,13 +134,25 @@ export function ScheduleCard({ sch, disabled }: { sch: ScheduleState; disabled: 
         </Text>
       ) : null}
       {sch.schedule ? (
-        <ScheduleSheet visible={open} sch={sch} schedule={sch.schedule} onClose={() => setOpen(false)} />
+        <ScheduleSheet
+          visible={open}
+          sch={sch}
+          schedule={sch.schedule}
+          hasRecirculation={hasRecirculation}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </Card>
   );
 }
 
-function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: Schedule; onClose: () => void }) {
+function ScheduleSheet(props: {
+  visible: boolean;
+  sch: ScheduleState;
+  schedule: Schedule;
+  hasRecirculation: boolean;
+  onClose: () => void;
+}) {
   const c = useColors();
   const [draft, setDraft] = useState<Schedule>(props.schedule);
   const [day, setDay] = useState(weekdayIndex(new Date()));
@@ -151,7 +183,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
       setPanel(null);
       setEditing(null);
       setDay(showDay);
-      setNotice(props.sch.enabled ? `${message} Сохранено в приточке.` : `${message} Сохранено в телефоне.`);
+      setNotice(props.sch.enabled ? t('{message} Сохранено в приточке.', { message }) : t('{message} Сохранено в телефоне.', { message }));
     } catch {
       // error is shown from hook state
     }
@@ -183,10 +215,10 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
       <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={['bottom']}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" onPress={props.onClose} hitSlop={12}>
-            <Text style={[styles.headerAction, { color: c.muted }]}>Закрыть</Text>
+            <Text style={[styles.headerAction, { color: c.muted }]}>{t('Закрыть')}</Text>
           </Pressable>
           <Text style={[styles.headerTitle, { color: c.foreground }]} accessibilityRole="header">
-            Расписание
+            {t('Расписание')}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -205,7 +237,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
                   { color: dirty ? c.accent : c.muted, fontFamily: font.semibold },
                 ]}
               >
-                Сохранить
+                {t('Сохранить')}
               </Text>
             )}
           </Pressable>
@@ -215,7 +247,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
           <View style={[styles.banner, { backgroundColor: c.card, borderColor: c.border }]}>
             <MaterialCommunityIcons name="pause-circle-outline" size={icon.sm} color={c.warning} />
             <Text style={[styles.bannerText, { color: c.foreground }]}>
-              Расписание выключено. Изменения сохранятся в телефоне и запишутся в приточку при включении.
+              {t('Расписание выключено. Изменения сохранятся в телефоне и запишутся в приточку при включении.')}
             </Text>
           </View>
         ) : null}
@@ -228,7 +260,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
               <Pressable
                 key={name}
                 accessibilityRole="tab"
-                accessibilityLabel={`${DAY_NAMES_LONG[i]}, событий: ${count}`}
+                accessibilityLabel={t('{p0}, событий: {count}', { p0: dayNameLong(i), count })}
                 accessibilityState={{ selected }}
                 onPress={() => {
                   tap();
@@ -243,7 +275,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
                   },
                 ]}
               >
-                <Text style={[styles.dayText, { color: selected ? c.background : c.foreground }]}>{name}</Text>
+                <Text style={[styles.dayText, { color: selected ? c.background : c.foreground }]}>{dayName(i)}</Text>
                 <Text style={[styles.dayCount, { color: selected ? c.background : c.muted }]}>{count}</Text>
               </Pressable>
             );
@@ -271,13 +303,13 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
               saving={props.sch.saving}
               onCancel={() => setPanel(null)}
               onApply={(to) =>
-                applyAndSave(copyDay(draft, day, to), `${DAY_NAMES_LONG[day]} скопирован: ${describeDays(to)}.`, day)
+                applyAndSave(copyDay(draft, day, to), t('{p0} скопирован: {p1}.', { p0: dayNameLong(day), p1: describeDays(to) }), day)
               }
             />
           ) : (
             <View style={styles.tools}>
-              <ToolButton c={c} icon="lightning-bolt-outline" label="Быстрая настройка" onPress={() => setPanel('quick')} />
-              <ToolButton c={c} icon="content-copy" label="Копировать день" onPress={() => setPanel('copy')} />
+              <ToolButton c={c} icon="lightning-bolt-outline" label={t('Быстрая настройка')} onPress={() => setPanel('quick')} />
+              <ToolButton c={c} icon="content-copy" label={t('Копировать день')} onPress={() => setPanel('copy')} />
             </View>
           )}
           {notice && !panel ? (
@@ -288,9 +320,9 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
               </Text>
             </View>
           ) : null}
-          <Text style={[styles.dayTitle, { color: c.foreground }]}>{DAY_NAMES_LONG[day]}</Text>
+          <Text style={[styles.dayTitle, { color: c.foreground }]}>{dayNameLong(day)}</Text>
           {events.length === 0 ? (
-            <Text style={[styles.empty, { color: c.muted }]}>В этот день событий нет.</Text>
+            <Text style={[styles.empty, { color: c.muted }]}>{t('В этот день событий нет.')}</Text>
           ) : null}
           {events.map((e) =>
             editing?.day === day && editing.slot === e.slot ? (
@@ -298,6 +330,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
                 key={e.slot}
                 c={c}
                 event={draft[day][e.slot]}
+                hasRecirculation={props.hasRecirculation}
                 onChange={(ne) => updateEvent(day, e.slot, ne)}
                 onDone={() => setEditing(null)}
               />
@@ -305,7 +338,7 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
               <Pressable
                 key={e.slot}
                 accessibilityRole="button"
-                accessibilityLabel={`${formatTime(e)}, ${describeEvent(e)}. Изменить`}
+                accessibilityLabel={t('{p0}, {p1}. Изменить', { p0: formatTime(e), p1: describeEvent(e) })}
                 onPress={() => {
                   tap();
                   setEditing({ day, slot: e.slot });
@@ -318,8 +351,8 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
                 <Text style={[styles.eventTime, { color: c.foreground }]}>{formatTime(e)}</Text>
                 <MaterialCommunityIcons
                   name={ACTION_ICONS[e.action] ?? 'help-circle-outline'}
-                  size={icon.sm}
-                  color={c.muted}
+                  size={icon.md}
+                  color={actionColor(e.action, c, c.muted)}
                 />
                 <Text style={[styles.eventText, { color: c.foreground }]} numberOfLines={1}>
                   {describeEvent(e)}
@@ -342,16 +375,16 @@ function ScheduleSheet(props: { visible: boolean; sch: ScheduleState; schedule: 
             ]}
           >
             <MaterialCommunityIcons name="plus" size={icon.md} color={c.accent} />
-            <Text style={[styles.addText, { color: c.accent }]}>Добавить событие</Text>
+            <Text style={[styles.addText, { color: c.accent }]}>{t('Добавить событие')}</Text>
           </Pressable>
           {freeSlot < 0 ? (
             <Text style={[styles.empty, { color: c.muted }]}>
-              Контроллер хранит не больше {EVENTS_PER_DAY} событий в день.
+              {t('Контроллер хранит не больше {n} событий в день.', { n: EVENTS_PER_DAY })}
             </Text>
           ) : null}
           {props.sch.error ? (
             <Text style={[styles.error, { color: c.danger }]} accessibilityLiveRegion="polite">
-              Не удалось сохранить: {props.sch.error}
+              {t('Не удалось сохранить:')} {props.sch.error}
             </Text>
           ) : null}
         </ScrollView>
@@ -385,6 +418,7 @@ function ToolButton(props: { c: Colors; icon: IconName; label: string; onPress: 
 function EventEditor(props: {
   c: Colors;
   event: ScheduleEvent;
+  hasRecirculation: boolean;
   onChange: (e: ScheduleEvent) => void;
   onDone: () => void;
 }) {
@@ -395,42 +429,45 @@ function EventEditor(props: {
 
   return (
     <View style={[styles.editor, { backgroundColor: c.card, borderColor: c.accent }]}>
-      <Label>Время</Label>
+      <Label>{t('Время')}</Label>
       <View style={styles.timeRow}>
-        <IconButton name="minus" label="Час: меньше" onPress={() => set({ hour: wrap(e.hour - 1, 24) })} />
-        <Text style={[styles.timeText, { color: c.foreground }]} accessibilityLabel={`Время ${formatTime(e)}`}>
-          {formatTime(e)}
-        </Text>
-        <IconButton name="plus" label="Час: больше" onPress={() => set({ hour: wrap(e.hour + 1, 24) })} />
+        <IconButton name="minus" label={t('Час: меньше')} onPress={() => set({ hour: wrap(e.hour - 1, 24) })} />
+        <TimeInput label={t('Время')} value={e} onChange={(t) => set(t)} />
+        <IconButton name="plus" label={t('Час: больше')} onPress={() => set({ hour: wrap(e.hour + 1, 24) })} />
       </View>
       <View style={styles.minuteRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Минуты: минус 5"
+          accessibilityLabel={t('Минуты: минус 5')}
           onPress={() => {
             tap();
             set({ minute: wrap(e.minute - 5, 60) });
           }}
           style={[styles.minuteBtn, { borderColor: c.border }]}
         >
-          <Text style={[styles.minuteText, { color: c.foreground }]}>−5 мин</Text>
+          <Text style={[styles.minuteText, { color: c.foreground }]}>{t('−5 мин')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Минуты: плюс 5"
+          accessibilityLabel={t('Минуты: плюс 5')}
           onPress={() => {
             tap();
             set({ minute: wrap(e.minute + 5, 60) });
           }}
           style={[styles.minuteBtn, { borderColor: c.border }]}
         >
-          <Text style={[styles.minuteText, { color: c.foreground }]}>+5 мин</Text>
+          <Text style={[styles.minuteText, { color: c.foreground }]}>{t('+5 мин')}</Text>
         </Pressable>
       </View>
 
-      <Label>Действие</Label>
+      <Label>{t('Действие')}</Label>
       <View style={styles.actions}>
-        {EDITABLE_ACTIONS.filter((a) => a !== Action.none).map((a) => {
+        {EDITABLE_ACTIONS.filter(
+          (a) =>
+            a !== Action.none &&
+            // an existing recirculation event stays visible so it can be changed or deleted
+            (props.hasRecirculation || (a !== Action.recircMax && a !== Action.recircMin) || a === e.action),
+        ).map((a) => {
           const selected = a === e.action;
           return (
             <Pressable
@@ -440,23 +477,30 @@ function EventEditor(props: {
               onPress={() => {
                 tap();
                 const ai = ACTIONS[a];
-                set({ action: a, value: ai.unit ? (e.value ?? ai.default ?? null) : null });
+                // keep the value only when switching between actions with the same unit
+                const keep = ai.unit && ACTIONS[e.action]?.unit === ai.unit && e.value !== null;
+                set({ action: a, value: ai.unit ? (keep ? e.value : (ai.default ?? null)) : null });
               }}
               style={[
                 styles.actionChip,
                 {
-                  backgroundColor: selected ? c.accent : c.cardRaised,
-                  borderColor: selected ? c.accent : c.border,
+                  backgroundColor: selected ? actionColor(a, c, c.accent) : c.cardRaised,
+                  borderColor: selected ? actionColor(a, c, c.accent) : c.border,
                 },
               ]}
             >
               <MaterialCommunityIcons
                 name={ACTION_ICONS[a]}
                 size={icon.sm}
-                color={selected ? c.onAccent : c.foreground}
+                color={selected ? (a === Action.off ? c.background : c.onAccent) : actionColor(a, c, c.foreground)}
               />
-              <Text style={[styles.actionText, { color: selected ? c.onAccent : c.foreground }]}>
-                {ACTIONS[a].label}
+              <Text
+                style={[
+                  styles.actionText,
+                  { color: selected ? (a === Action.off ? c.background : c.onAccent) : c.foreground },
+                ]}
+              >
+                {actionLabel(a)}
               </Text>
             </Pressable>
           );
@@ -465,22 +509,22 @@ function EventEditor(props: {
 
       {info?.unit && e.value !== null ? (
         <>
-          <Label>Значение</Label>
+          <Label>{info.unit === '%' ? t('Мощность вентилятора') : t('Температура')}</Label>
           <View style={styles.timeRow}>
             <IconButton
               name="minus"
-              label="Значение: меньше"
+              label={t('Значение: меньше')}
               disabled={e.value <= (info.min ?? 0)}
-              onPress={() => set({ value: (e.value ?? 0) - 1 })}
+              onPress={() => set({ value: Math.max(info.min ?? 0, (e.value ?? 0) - (info.step ?? 1)) })}
             />
             <Text style={[styles.timeText, { color: c.foreground }]}>
               {e.value} {info.unit}
             </Text>
             <IconButton
               name="plus"
-              label="Значение: больше"
+              label={t('Значение: больше')}
               disabled={e.value >= (info.max ?? 99)}
-              onPress={() => set({ value: (e.value ?? 0) + 1 })}
+              onPress={() => set({ value: Math.min(info.max ?? 99, (e.value ?? 0) + (info.step ?? 1)) })}
             />
           </View>
         </>
@@ -498,7 +542,7 @@ function EventEditor(props: {
           style={styles.footerBtn}
         >
           <MaterialCommunityIcons name="trash-can-outline" size={icon.sm} color={c.danger} />
-          <Text style={[styles.footerText, { color: c.danger }]}>Удалить</Text>
+          <Text style={[styles.footerText, { color: c.danger }]}>{t('Удалить')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -508,7 +552,7 @@ function EventEditor(props: {
           }}
           style={[styles.doneBtn, { backgroundColor: c.foreground }]}
         >
-          <Text style={[styles.footerText, { color: c.background }]}>Готово</Text>
+          <Text style={[styles.footerText, { color: c.background }]}>{t('Готово')}</Text>
         </Pressable>
       </View>
     </View>

@@ -70,6 +70,8 @@ test('official register map: config, outputs, alarms', () => {
   assert.equal(s.alarm, null);
   assert.equal(s.filterAlarm, false);
   assert.equal(s.currents, null); // 0xFFFF = no current sensors
+  assert.equal(s.hasRecirculation, false); // input 37 = 1 «Нет»
+  assert.deepEqual(s.heaterStagesKw, [1, 1, 0, 0]); // input 28 = 0x0101
 
   // Running, Y1 (electric) at 50 %, Y2 (supply speed) at 127
   const running = [...input];
@@ -80,6 +82,7 @@ test('official register map: config, outputs, alarms', () => {
   assert.equal(r.state, 'running');
   assert.equal(r.stateText, 'Работа, нагрев электричеством');
   assert.equal(r.heaterPercent, 50);
+
   assert.equal(r.fanOutput, 127);
 
   // Friend's alarm from the official app screenshot
@@ -93,4 +96,13 @@ test('official register map: config, outputs, alarms', () => {
   const filter = [...input];
   filter[24] |= 1 << 12;
   assert.equal(decodeStatus(holding, filter).filterAlarm, true);
+});
+
+test('heater power from stages and outputs', async () => {
+  const { heaterKwNow, Flag } = await import('./protocol');
+  const stages: [number, number, number, number] = [1, 1, 0, 0];
+  assert.equal(heaterKwNow(stages, 255, Flag.heaterContactor), 1);
+  assert.equal(heaterKwNow(stages, 128, Flag.heaterContactor), 0.5);
+  assert.equal(heaterKwNow(stages, 255, 0), 0); // contactor off
+  assert.equal(heaterKwNow(stages, 255, Flag.heaterContactor | Flag.heaterStage2), 2);
 });

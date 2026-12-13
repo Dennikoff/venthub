@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import {
   Command,
   DEFAULT_PORT,
@@ -134,7 +135,7 @@ export class VentControlClient {
     }
     const back = await this.readSchedule();
     if (encodeSchedule(back).some((v, i) => v !== regs[i])) {
-      throw new Error('Контроллер сохранил расписание не так, как отправлено');
+      throw new Error(t('Контроллер сохранил расписание не так, как отправлено'));
     }
     return back;
   }

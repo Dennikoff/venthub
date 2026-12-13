@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { locale, t, type LangPref } from '../i18n';
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import {
@@ -16,7 +17,9 @@ import {
   SPEED_STEP,
   type VentStatus,
 } from "../devices/ventcontrol/protocol";
+import { useAirflowSetting, estimateAirflow } from "../devices/ventcontrol/useAirflow";
 import { useAlarmLog } from "../devices/ventcontrol/useAlarmLog";
+import { useAutoRediscover } from "../devices/ventcontrol/useAutoRediscover";
 import { useSchedule } from "../devices/ventcontrol/useSchedule";
 import { DEMO_HOST } from "../devices/ventcontrol/simulator";
 import { useVentControl } from "../devices/ventcontrol/useVentControl";
@@ -47,28 +50,32 @@ function describe(
 ): { text: string; icon: IconName; color: string } {
   switch (s.state) {
     case "off":
-      return { text: "Выключена", icon: "power", color: c.idle };
+      return { text: t('Выключена'), icon: "power", color: c.idle };
     case "starting":
-      return { text: "Запуск", icon: "timer-sand", color: c.warning };
+      return { text: t('Запуск'), icon: "timer-sand", color: c.warning };
     case "running":
-      return { text: "Работает", icon: "check-circle", color: c.accent };
+      return { text: t('Работает'), icon: "check-circle", color: c.accent };
     case "stopping":
-      return { text: "Продувка", icon: "weather-windy", color: c.warning };
+      return { text: t('Продувка'), icon: "weather-windy", color: c.warning };
     case "defrost":
-      return { text: "Разморозка", icon: "snowflake-melt", color: c.warning };
+      return { text: t('Разморозка'), icon: "snowflake-melt", color: c.warning };
     case "alarm":
-      return { text: "Авария", icon: "alert", color: c.danger };
+      return { text: t('Авария'), icon: "alert", color: c.danger };
     default:
-      return { text: "Неизвестно", icon: "help-circle-outline", color: c.idle };
+      return { text: t('Неизвестно'), icon: "help-circle-outline", color: c.idle };
   }
 }
 
 export function VentScreen({
   host,
   onChangeHost,
+  langPref,
+  onChangeLangPref,
 }: {
   host: string;
   onChangeHost: (h: string) => void;
+  langPref: LangPref;
+  onChangeLangPref: (p: LangPref) => void;
 }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
@@ -84,30 +91,32 @@ export function VentScreen({
   const vc = useVentControl(host);
   const sch = useSchedule(host, vc.withClient);
   const alarms = useAlarmLog(host, vc.status);
+  const airflow = useAirflowSetting(host);
   const s = vc.status;
   const online = vc.connection === "online";
+  const rediscovering = useAutoRediscover(host, vc.connection, onChangeHost);
   const demo = host === DEMO_HOST;
 
   const resetWifi = () => {
     if (demo) {
-      Alert.alert("Демо‑режим", "В демо‑режиме сброс модуля недоступен.");
+      Alert.alert("Демо‑режим", t('В демо‑режиме сброс модуля недоступен.'));
       return;
     }
     Alert.alert(
-      "Сбросить Wi‑Fi модуля?",
-      "Модуль отключится от домашней сети и создаст сеть «VentControl». Приточка и расписание продолжат работать, но управлять ими из приложения можно будет после новой настройки.",
+      t('Сбросить Wi‑Fi модуля?'),
+      t('Модуль отключится от домашней сети и создаст сеть «VentControl». Приточка и расписание продолжат работать, но управлять ими из приложения можно будет после новой настройки.'),
       [
-        { text: "Отмена", style: "cancel" },
+        { text: t('Отмена'), style: "cancel" },
         {
-          text: "Сбросить",
+          text: t('Сбросить'),
           style: "destructive",
           onPress: () => {
             vc.withClient((client) => client.resetWifi())
               .then(() => openSetup("joinAp"))
               .catch((e: Error) =>
                 Alert.alert(
-                  "Не удалось сбросить",
-                  `Модуль не отвечает (${e.message}). Используйте кнопку RESET на модуле.`,
+                  t('Не удалось сбросить'),
+                  t('Модуль не отвечает ({p0}). Используйте кнопку RESET на модуле.', { p0: e.message }),
                 ),
               );
           },
@@ -117,10 +126,12 @@ export function VentScreen({
   };
 
   const statusLine = demo
-    ? "Демо‑режим · виртуальная приточка"
+    ? t('Демо‑режим · виртуальная приточка')
     : vc.connection === "none"
-      ? "Модуль не подключён"
-      : `${vc.connection === "connecting" ? "Подключение…" : online ? "На связи" : "Нет связи"} · ${host}`;
+      ? t('Модуль не подключён')
+      : rediscovering
+        ? t("Адрес изменился? Ищем модуль в сети…")
+        : `${vc.connection === "connecting" ? t("Подключение…") : online ? t("На связи") : t("Нет связи")} · ${host}`;
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
@@ -139,7 +150,7 @@ export function VentScreen({
               style={[styles.title, { color: c.foreground }]}
               accessibilityRole="header"
             >
-              Приточка
+              {t('Приточка')}
             </Text>
             <View style={styles.row}>
               <MaterialCommunityIcons
@@ -163,7 +174,7 @@ export function VentScreen({
           <View style={styles.headerButtons}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Статус системы"
+              accessibilityLabel={t('Статус системы')}
               disabled={vc.connection === "none"}
               onPress={() => {
                 tap();
@@ -187,7 +198,7 @@ export function VentScreen({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Настройки модуля"
+              accessibilityLabel={t('Настройки модуля')}
               onPress={() => {
                 tap();
                 setSheet(true);
@@ -218,7 +229,7 @@ export function VentScreen({
             ]}
           >
             <Text style={[styles.demoText, { color: c.foreground }]}>
-              Это демо: все действия выполняются на виртуальной приточке.
+              {t('Это демо: все действия выполняются на виртуальной приточке.')}
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -230,7 +241,7 @@ export function VentScreen({
               style={styles.demoExit}
             >
               <Text style={[styles.demoExitText, { color: c.accent }]}>
-                Выйти
+                {t('Выйти')}
               </Text>
             </Pressable>
           </View>
@@ -246,18 +257,17 @@ export function VentScreen({
                 { color: c.foreground },
               ]}
             >
-              Подключите приточную установку
+              {t('Подключите приточную установку')}
             </Text>
             <Text style={[styles.body, styles.centerText, { color: c.muted }]}>
-              Приложение управляет вентустановкой через Wi‑Fi модуль VentControl
-              в вашей домашней сети.
+              {t('Приложение управляет вентустановкой через Wi‑Fi модуль VentControl в вашей домашней сети.')}
             </Text>
             <View style={styles.emptyActions}>
               <EmptyButton c={c} primary onPress={() => openSetup("reset")}>
-                Подключить модуль
+                {t('Подключить модуль')}
               </EmptyButton>
               <EmptyButton c={c} onPress={() => openSetup("search")}>
-                Модуль уже в сети — найти
+                {t('Модуль уже в сети — найти')}
               </EmptyButton>
               <Pressable
                 accessibilityRole="button"
@@ -268,7 +278,7 @@ export function VentScreen({
                 style={styles.demoLink}
               >
                 <Text style={[styles.emptyBtnText, { color: c.accent }]}>
-                  Посмотреть демо‑режим
+                  {t('Посмотреть демо‑режим')}
                 </Text>
               </Pressable>
             </View>
@@ -283,13 +293,16 @@ export function VentScreen({
                   color={c.muted}
                 />
                 <Text style={[styles.emptyTitle, { color: c.foreground }]}>
-                  Модуль не отвечает
+                  {t('Модуль не отвечает')}
                 </Text>
                 <Text
                   style={[styles.body, styles.centerText, { color: c.muted }]}
                 >
-                  Телефон должен быть в той же Wi‑Fi сети, что и модуль.
+                  {rediscovering
+                    ? t('Модуль мог получить от роутера новый адрес. Ищем его в сети…')
+                    : t('Телефон должен быть в той же Wi‑Fi сети, что и модуль.')}
                 </Text>
+                {rediscovering ? <ActivityIndicator color={c.muted} /> : null}
                 <View style={styles.emptyActions}>
                   <Pressable
                     accessibilityRole="button"
@@ -303,7 +316,7 @@ export function VentScreen({
                     ]}
                   >
                     <Text style={[styles.emptyBtnText, { color: c.onAccent }]}>
-                      Найти модуль в сети
+                      {t('Найти модуль в сети')}
                     </Text>
                   </Pressable>
                   <Pressable
@@ -321,7 +334,7 @@ export function VentScreen({
                     <Text
                       style={[styles.emptyBtnText, { color: c.foreground }]}
                     >
-                      Подключить новый модуль
+                      {t('Подключить новый модуль')}
                     </Text>
                   </Pressable>
                 </View>
@@ -332,8 +345,8 @@ export function VentScreen({
           </Card>
         ) : (
           <>
-            <Content s={s} vc={vc} c={c} />
-            <ScheduleCard sch={sch} disabled={!online} />
+            <Content s={s} vc={vc} c={c} ratedAirflow={airflow.rated} />
+            <ScheduleCard sch={sch} disabled={!online} hasRecirculation={s.hasRecirculation} />
           </>
         )}
       </ScrollView>
@@ -358,12 +371,23 @@ export function VentScreen({
         }}
         onSetup={openSetup}
         onResetWifi={resetWifi}
+        onDemo={() => {
+          setSheet(false);
+          onChangeHost(DEMO_HOST);
+        }}
+        ratedAirflow={airflow.rated}
+        onSaveRatedAirflow={airflow.save}
+        langPref={langPref}
+        onChangeLangPref={onChangeLangPref}
       />
 
       <StatusSheet
         visible={statusOpen}
         host={host}
         status={vc.status}
+        heaterAvg={vc.heaterAvg}
+        heaterKwAvg={vc.heaterKwAvg}
+        ratedAirflow={airflow.rated}
         withClient={vc.withClient}
         alarmLog={alarms.log}
         onClearAlarmLog={alarms.clear}
@@ -419,13 +443,17 @@ function Content({
   s,
   vc,
   c,
+  ratedAirflow,
 }: {
   s: VentStatus;
   vc: ReturnType<typeof useVentControl>;
   c: Colors;
+  ratedAirflow: number | null;
 }) {
   const st = describe(s, c);
   const fanPercent = Math.round((s.fanOutput / 255) * 100);
+  const airflowNow = estimateAirflow(ratedAirflow, fanPercent);
+  const kw = vc.heaterKwAvg;
   const disabled = vc.busy || vc.connection !== "online";
 
   return (
@@ -438,12 +466,12 @@ function Content({
           <View style={styles.alarmHead}>
             <MaterialCommunityIcons name="alert" size={icon.lg} color={c.danger} />
             <View style={styles.alarmTextWrap}>
-              <Text style={[styles.alarmTitle, { color: c.danger }]}>Авария</Text>
-              <Text style={[styles.alarmText, { color: c.foreground }]}>{s.alarm}</Text>
+              <Text style={[styles.alarmTitle, { color: c.danger }]}>{t('Авария')}</Text>
+              <Text style={[styles.alarmText, { color: c.foreground }]}>{t(s.alarm)}</Text>
             </View>
           </View>
           <Text style={[styles.alarmHint, { color: c.muted }]}>
-            Установка остановлена защитой. Устраните причину, затем сбросьте аварию.
+            {t('Установка остановлена защитой. Устраните причину, затем сбросьте аварию.')}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -457,7 +485,7 @@ function Content({
               { backgroundColor: c.danger, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            <Text style={[styles.alarmBtnText, { color: c.background }]}>Сбросить аварию</Text>
+            <Text style={[styles.alarmBtnText, { color: c.background }]}>{t('Сбросить аварию')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -467,7 +495,7 @@ function Content({
             <MaterialCommunityIcons name="air-filter" size={icon.lg} color={c.warning} />
             <View style={styles.alarmTextWrap}>
               <Text style={[styles.alarmText, { color: c.foreground }]}>
-                {[s.filterAlarm && "Авария фильтра: проверьте или замените фильтр", s.pumpAlarm && "Авария насоса"]
+                {[s.filterAlarm && t('Авария фильтра: проверьте или замените фильтр'), s.pumpAlarm && t('Авария насоса')]
                   .filter(Boolean)
                   .join(". ")}
               </Text>
@@ -481,23 +509,23 @@ function Content({
         <View style={styles.heroTop}>
           <Pill name={st.icon} text={st.text} color={st.color} />
           {vc.connection === "offline" ? (
-            <Pill name="wifi-off" text="Данные устарели" color={c.danger} />
+            <Pill name="wifi-off" text={t('Данные устарели')} color={c.danger} />
           ) : null}
         </View>
         <View
           accessible
-          accessibilityLabel={`Приточный воздух ${signed(s.supplyTemp)} градусов`}
+          accessibilityLabel={t('Приточный воздух {p0} градусов', { p0: signed(s.supplyTemp) })}
         >
           <Text style={[styles.temp, { color: c.foreground }]}>
             {signed(s.supplyTemp)}
             <Text style={[styles.tempUnit, { color: c.muted }]}>°C</Text>
           </Text>
-          <Label>Т канала · приточный воздух</Label>
+          <Label>{t('Т канала · приточный воздух')}</Label>
         </View>
         {s.state === "starting" ? (
           <View style={styles.countdown}>
             <Text style={[styles.body, { color: c.foreground }]}>
-              Открывается заслонка · {s.startCountdown} с
+              {t('Открывается заслонка · {n} с', { n: s.startCountdown })}
             </Text>
             <Countdown
               remaining={s.startCountdown}
@@ -509,7 +537,7 @@ function Content({
         {s.state === "stopping" ? (
           <View style={styles.countdown}>
             <Text style={[styles.body, { color: c.foreground }]}>
-              Продувка нагревателя · {s.stopCountdown} с
+              {t('Продувка нагревателя · {n} с', { n: s.stopCountdown })}
             </Text>
             <Countdown
               remaining={s.stopCountdown}
@@ -529,29 +557,37 @@ function Content({
             color={fanPercent > 0 ? c.accent : c.muted}
           />
           <Text style={[styles.metricValue, { color: c.foreground }]}>
-            {fanPercent}%
+            {airflowNow === null ? `${fanPercent}%` : `≈ ${airflowNow}`}
           </Text>
-          <Label>Вентилятор</Label>
+          <Label>{airflowNow === null ? t('Вентилятор') : t('м³/ч · {fanPercent} %', { fanPercent })}</Label>
         </Card>
         <Card style={styles.metric}>
           <MaterialCommunityIcons
-            name={s.heaterOn ? "fire" : "fire-off"}
+            name={s.heaterOn || (vc.heaterAvg ?? 0) > 0 ? "fire" : "fire-off"}
             size={icon.lg}
-            color={s.heaterOn ? c.heat : c.muted}
+            color={s.heaterOn ? c.heat : (vc.heaterAvg ?? 0) > 0 ? c.warning : c.muted}
           />
-          <Text style={[styles.metricValue, { color: c.foreground }]}>
-            {s.heaterPercent} %
+          <Text
+            style={[styles.metricValue, { color: c.foreground }]}
+            accessibilityLabel={t('Нагрев, в среднем за минуту {p0} процентов', { p0: vc.heaterAvg ?? s.heaterPercent })}
+          >
+            {vc.heaterAvg === null ? `${s.heaterPercent} %` : `≈ ${vc.heaterAvg} %`}
           </Text>
-          <Label>Нагрев</Label>
+          <Label>{t('Нагрев · за минуту')}</Label>
+          {kw !== null && s.heaterStagesKw.some((p) => p > 0) ? (
+            <Text style={[styles.metricSub, { color: c.muted }]}>
+              ≈ {kw.toLocaleString(locale(), { maximumFractionDigits: 2 })} {t("кВт")}
+            </Text>
+          ) : null}
         </Card>
       </View>
 
       {/* Controls */}
       <Stepper
         icon="thermometer"
-        title="Температура"
+        title={t('Температура')}
         value={`${signed(s.tempSetpoint)} °C`}
-        a11yValue={`${signed(s.tempSetpoint)} градусов`}
+        a11yValue={t('{p0} градусов', { p0: signed(s.tempSetpoint) })}
         disabled={disabled}
         canDec={s.tempSetpoint > MIN_TEMP_SETPOINT}
         canInc={s.tempSetpoint < s.maxSetpoint}
@@ -560,9 +596,9 @@ function Content({
       />
       <Stepper
         icon="fan"
-        title="Скорость"
+        title={t('Скорость')}
         value={`${s.speedPercent}%`}
-        a11yValue={`${s.speedPercent} процентов`}
+        a11yValue={t('{p0} процентов', { p0: s.speedPercent })}
         disabled={disabled}
         canDec={s.speedPercent > s.minSpeed}
         canInc={s.speedPercent < s.maxSpeed}
@@ -577,7 +613,7 @@ function Content({
           style={[styles.body, { color: c.danger }]}
           accessibilityLiveRegion="polite"
         >
-          Не удалось выполнить команду: {vc.error}
+          {t('Не удалось выполнить команду:')} {vc.error}
         </Text>
       ) : null}
     </>
@@ -597,15 +633,17 @@ function PowerBar(props: {
   const disabled = props.busy || transitioning || !props.online;
   const alarm = s.state === "alarm";
   const on = s.isOn || alarm;
+  /** "Выключить" (and alarm reset) is shown in red, "Включить" in green. */
+  const offStyle = (s.isOn && !transitioning) || alarm;
   const label = alarm
-    ? "Сбросить аварию"
+    ? t('Сбросить аварию')
     : transitioning
     ? s.state === "starting"
-      ? `Запускается… ${s.startCountdown} с`
-      : `Останавливается… ${s.stopCountdown} с`
+      ? t('Запускается… {p0} с', { p0: s.startCountdown })
+      : t('Останавливается… {p0} с', { p0: s.stopCountdown })
     : on
-      ? "Выключить"
-      : "Включить";
+      ? t('Выключить')
+      : t('Включить');
 
   return (
     <View
@@ -632,7 +670,7 @@ function PowerBar(props: {
         style={({ pressed }) => [
           styles.power,
           on || transitioning
-            ? { backgroundColor: c.card, borderColor: c.border }
+            ? { backgroundColor: c.card, borderColor: offStyle ? c.danger : c.border }
             : { backgroundColor: c.accent, borderColor: c.accent },
           { opacity: disabled ? 0.55 : pressed ? 0.8 : 1 },
         ]}
@@ -642,14 +680,14 @@ function PowerBar(props: {
         ) : (
           <>
             <MaterialCommunityIcons
-              name="power"
+              name={offStyle ? "power-off" : "power"}
               size={icon.md}
-              color={on || transitioning ? c.foreground : c.onAccent}
+              color={offStyle ? c.danger : on || transitioning ? c.foreground : c.onAccent}
             />
             <Text
               style={[
                 styles.powerText,
-                { color: on || transitioning ? c.foreground : c.onAccent },
+                { color: offStyle ? c.danger : on || transitioning ? c.foreground : c.onAccent },
               ]}
             >
               {label}
@@ -745,6 +783,7 @@ const styles = StyleSheet.create({
   countdown: { gap: space.sm },
   metrics: { flexDirection: "row", gap: space.md - 4 },
   metric: { flex: 1, gap: space.xs },
+  metricSub: { fontFamily: font.medium, fontSize: 13 },
   metricValue: {
     fontFamily: font.semibold,
     fontSize: 22,

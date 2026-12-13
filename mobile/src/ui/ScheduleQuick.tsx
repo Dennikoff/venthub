@@ -1,17 +1,19 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { t } from '../i18n';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   ALL_DAYS,
   DAY_NAMES,
-  DAY_NAMES_LONG,
+  dayName,
+  dayNameLong,
   WEEKDAYS,
   WEEKEND,
   describeDays,
   formatTime,
   type DailyPlan,
 } from '../devices/ventcontrol/schedule';
-import { IconButton, Label, tap } from './components';
+import { IconButton, Label, TimeInput, tap } from './components';
 import { font, icon, radius, space, type Colors } from './theme';
 
 const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -19,9 +21,9 @@ const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((
 export function DayPicker(props: { c: Colors; days: number[]; onChange: (d: number[]) => void; exclude?: number }) {
   const { c } = props;
   const presets: [string, number[]][] = [
-    ['Будни', WEEKDAYS],
-    ['Выходные', WEEKEND],
-    ['Все', ALL_DAYS],
+    [t('Будни'), WEEKDAYS],
+    [t('Выходные'), WEEKEND],
+    [t('Все'), ALL_DAYS],
   ];
   const available = (d: number[]) => d.filter((x) => x !== props.exclude);
   return (
@@ -34,7 +36,7 @@ export function DayPicker(props: { c: Colors; days: number[]; onChange: (d: numb
             <Pressable
               key={name}
               accessibilityRole="checkbox"
-              accessibilityLabel={DAY_NAMES_LONG[i]}
+              accessibilityLabel={dayNameLong(i)}
               accessibilityState={{ checked: on }}
               onPress={() => {
                 tap();
@@ -45,7 +47,7 @@ export function DayPicker(props: { c: Colors; days: number[]; onChange: (d: numb
                 { backgroundColor: on ? c.accent : c.cardRaised, borderColor: on ? c.accent : c.border },
               ]}
             >
-              <Text style={[styles.dayText, { color: on ? c.onAccent : c.foreground }]}>{name}</Text>
+              <Text style={[styles.dayText, { color: on ? c.onAccent : c.foreground }]}>{dayName(i)}</Text>
             </Pressable>
           );
         })}
@@ -76,28 +78,28 @@ export function DayPicker(props: { c: Colors; days: number[]; onChange: (d: numb
 function TimeStepper(props: {
   c: Colors;
   label: string;
+  icon: 'power' | 'power-off';
+  color: string;
   value: { hour: number; minute: number };
   onChange: (v: { hour: number; minute: number }) => void;
 }) {
-  const { c, value } = props;
+  const { value } = props;
   const shift = (minutes: number) => {
     const total = (value.hour * 60 + value.minute + minutes + 24 * 60) % (24 * 60);
     props.onChange({ hour: Math.floor(total / 60), minute: total % 60 });
   };
   return (
     <View style={styles.timeBlock}>
-      <Label>{props.label}</Label>
+      <View style={styles.labelRow}>
+        <MaterialCommunityIcons name={props.icon} size={icon.md} color={props.color} />
+        <Label>{props.label}</Label>
+      </View>
       <View style={styles.timeRow}>
-        <IconButton name="chevron-double-left" label={`${props.label}: на час раньше`} onPress={() => shift(-60)} />
-        <IconButton name="minus" label={`${props.label}: на 5 минут раньше`} onPress={() => shift(-5)} />
-        <Text
-          style={[styles.time, { color: c.foreground }]}
-          accessibilityLabel={`${props.label} ${formatTime(value)}`}
-        >
-          {formatTime(value)}
-        </Text>
-        <IconButton name="plus" label={`${props.label}: на 5 минут позже`} onPress={() => shift(5)} />
-        <IconButton name="chevron-double-right" label={`${props.label}: на час позже`} onPress={() => shift(60)} />
+        <IconButton name="chevron-double-left" label={t('{p0}: на час раньше', { p0: props.label })} onPress={() => shift(-60)} />
+        <IconButton name="minus" label={t('{p0}: на 5 минут раньше', { p0: props.label })} onPress={() => shift(-5)} />
+        <TimeInput label={props.label} value={value} onChange={props.onChange} fontSize={26} />
+        <IconButton name="plus" label={t('{p0}: на 5 минут позже', { p0: props.label })} onPress={() => shift(5)} />
+        <IconButton name="chevron-double-right" label={t('{p0}: на час позже', { p0: props.label })} onPress={() => shift(60)} />
       </View>
     </View>
   );
@@ -121,19 +123,19 @@ export function QuickSetup(props: {
     <View style={[styles.panel, { backgroundColor: c.card, borderColor: c.accent }]}>
       <View style={styles.panelHead}>
         <MaterialCommunityIcons name="lightning-bolt-outline" size={icon.md} color={c.accent} />
-        <Text style={[styles.panelTitle, { color: c.foreground }]}>Быстрая настройка</Text>
+        <Text style={[styles.panelTitle, { color: c.foreground }]}>{t('Быстрая настройка')}</Text>
       </View>
 
-      <Label>Дни</Label>
+      <Label>{t('Дни')}</Label>
       <DayPicker c={c} days={days} onChange={setDays} />
 
-      <TimeStepper c={c} label="Включить в" value={on} onChange={setOn} />
-      <TimeStepper c={c} label="Выключить в" value={off} onChange={setOff} />
+      <TimeStepper c={c} label={t('Включить в')} icon="power" color={c.accent} value={on} onChange={setOn} />
+      <TimeStepper c={c} label={t('Выключить в')} icon="power-off" color={c.danger} value={off} onChange={setOff} />
 
       <View style={styles.tempRow}>
-        <Text style={[styles.text, { color: c.foreground }]}>Задать температуру при включении</Text>
+        <Text style={[styles.text, { color: c.foreground }]}>{t('Задать температуру при включении')}</Text>
         <Switch
-          accessibilityLabel="Задать температуру при включении"
+          accessibilityLabel={t('Задать температуру при включении')}
           value={withTemp}
           onValueChange={(v) => {
             tap();
@@ -145,21 +147,21 @@ export function QuickSetup(props: {
       </View>
       {withTemp ? (
         <View style={styles.timeRow}>
-          <IconButton name="minus" label="Температура: меньше" disabled={temp <= 10} onPress={() => setTemp(temp - 1)} />
+          <IconButton name="minus" label={t('Температура: меньше')} disabled={temp <= 10} onPress={() => setTemp(temp - 1)} />
           <Text style={[styles.time, { color: c.foreground }]}>{temp} °C</Text>
-          <IconButton name="plus" label="Температура: больше" disabled={temp >= 30} onPress={() => setTemp(temp + 1)} />
+          <IconButton name="plus" label={t('Температура: больше')} disabled={temp >= 30} onPress={() => setTemp(temp + 1)} />
         </View>
       ) : null}
 
       <Text style={[styles.hint, { color: c.muted }]}>
         {days.length
-          ? `${describeDays(days)}: включение в ${formatTime(on)}, выключение в ${formatTime(off)}${withTemp ? `, ${temp} °C` : ''}. Текущие события этих дней будут заменены.`
-          : 'Выберите хотя бы один день.'}
+          ? t('{p0}: включение в {p1}, выключение в {p2}{p3}. Текущие события этих дней будут заменены.', { p0: describeDays(days), p1: formatTime(on), p2: formatTime(off), p3: withTemp ? `, ${temp} °C` : '' })
+          : t('Выберите хотя бы один день.')}
       </Text>
 
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" onPress={props.onCancel} style={styles.cancel} hitSlop={8}>
-          <Text style={[styles.cancelText, { color: c.muted }]}>Отмена</Text>
+          <Text style={[styles.cancelText, { color: c.muted }]}>{t('Отмена')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -177,7 +179,7 @@ export function QuickSetup(props: {
           {props.saving ? (
             <ActivityIndicator color={c.onAccent} />
           ) : (
-            <Text style={[styles.applyText, { color: c.onAccent }]}>Применить и сохранить</Text>
+            <Text style={[styles.applyText, { color: c.onAccent }]}>{t('Применить и сохранить')}</Text>
           )}
         </Pressable>
       </View>
@@ -200,17 +202,17 @@ export function CopyDay(props: {
       <View style={styles.panelHead}>
         <MaterialCommunityIcons name="content-copy" size={icon.md} color={c.accent} />
         <Text style={[styles.panelTitle, { color: c.foreground }]}>
-          Копировать {DAY_NAMES_LONG[props.from].toLowerCase()}
+          {t('Копировать: {day}', { day: dayNameLong(props.from) })}
         </Text>
       </View>
-      <Label>На какие дни</Label>
+      <Label>{t('На какие дни')}</Label>
       <DayPicker c={c} days={to} onChange={setTo} exclude={props.from} />
       <Text style={[styles.hint, { color: c.muted }]}>
-        {to.length ? `События этих дней (${describeDays(to)}) будут заменены.` : 'Выберите дни.'}
+        {to.length ? t('События этих дней ({p0}) будут заменены.', { p0: describeDays(to) }) : t('Выберите дни.')}
       </Text>
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" onPress={props.onCancel} style={styles.cancel} hitSlop={8}>
-          <Text style={[styles.cancelText, { color: c.muted }]}>Отмена</Text>
+          <Text style={[styles.cancelText, { color: c.muted }]}>{t('Отмена')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -228,7 +230,7 @@ export function CopyDay(props: {
           {props.saving ? (
             <ActivityIndicator color={c.onAccent} />
           ) : (
-            <Text style={[styles.applyText, { color: c.onAccent }]}>Копировать и сохранить</Text>
+            <Text style={[styles.applyText, { color: c.onAccent }]}>{t('Копировать и сохранить')}</Text>
           )}
         </Pressable>
       </View>
@@ -261,6 +263,7 @@ const styles = StyleSheet.create({
   },
   presetText: { fontFamily: font.medium, fontSize: 14 },
   timeBlock: { gap: space.xs, marginTop: space.sm },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   time: { fontFamily: font.semibold, fontSize: 28, fontVariant: ['tabular-nums'], minWidth: 92, textAlign: 'center' },
   tempRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, marginTop: space.sm },

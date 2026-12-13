@@ -3,7 +3,7 @@
  * without hardware). It speaks the real wire protocol, so the whole client stack runs.
  */
 import type { Connection, Connector } from './client';
-import { Command, Holding, Input, MIN_TEMP_SETPOINT, OutputRole, TEMP_OFFSET, crc16 } from './protocol';
+import { Command, Flag, Holding, Input, MIN_TEMP_SETPOINT, OutputRole, TEMP_OFFSET, crc16 } from './protocol';
 import { Action, SCHEDULE_START, encodeSchedule, type Schedule } from './schedule';
 
 export const DEMO_HOST = 'demo';
@@ -59,6 +59,8 @@ class SimulatedModule {
     this.input[Input.maxSetpoint] = 30 + TEMP_OFFSET;
     this.input[Input.minSpeed] = 20;
     this.input[Input.flags] = 0xa000;
+    this.input[Input.recircType] = 1; // like the real unit: no recirculation
+    this.input[Input.stagePower12] = 0x0101; // 1 kW smooth + 1 kW relay stage, like the real unit
     this.tick();
   }
 
@@ -91,6 +93,9 @@ class SimulatedModule {
     this.input[Input.stopCountdown] = this.state === 8 ? this.countdown : 255;
     this.input[Input.supplyTemp] = Math.round(this.supply) + TEMP_OFFSET;
     this.input[Input.y1] = heating || (this.state === 1 && this.countdown < 5) ? 255 : 0;
+    // damper relay + heater contactor while the unit runs, timer marks always
+    this.input[Input.flags] =
+      0xa000 | (this.state === 1 || this.state === 3 ? Flag.damperRelay | Flag.heaterContactor : 0);
     this.input[Input.y2] =
       this.state === 3 ? Math.round((this.holding[Holding.speedPercent] / 100) * 255) : this.state === 8 ? 255 : 0;
   }

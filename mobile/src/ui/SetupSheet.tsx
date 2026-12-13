@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { t } from '../i18n';
 import * as Haptics from 'expo-haptics';
 import * as Network from 'expo-network';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -86,9 +87,9 @@ export function SetupSheet(props: {
             setStep('credentials');
             return;
           }
-          setDebug(`IP телефона: ${ip ?? '—'} · модуль ответил: ${wifi.mode}`);
+          setDebug(t('IP телефона: {p0} · модуль ответил: {p1}', { p0: ip ?? '—', p1: wifi.mode }));
         } catch (e) {
-          if (!sig.cancelled) setDebug(`IP телефона: ${ip ?? '—'} · ${(e as Error).message}`);
+          if (!sig.cancelled) setDebug(t('IP телефона: {p0} · {p1}', { p0: ip ?? '—', p1: (e as Error).message }));
         } finally {
           client.close();
         }
@@ -119,12 +120,12 @@ export function SetupSheet(props: {
         if (!sig.cancelled) {
           setPhoneNet(
             home
-              ? 'домашний Wi‑Fi'
+              ? t('домашний Wi‑Fi')
               : state?.type === Network.NetworkStateType.WIFI
-                ? 'Wi‑Fi без интернета (вероятно, ещё VentControl)'
+                ? t('Wi‑Fi без интернета (вероятно, ещё VentControl)')
                 : state?.type === Network.NetworkStateType.CELLULAR
-                  ? 'мобильный интернет'
-                  : 'нет сети',
+                  ? t('мобильный интернет')
+                  : t('нет сети'),
           );
           setDebug(`IP: ${ip ?? '—'}`);
         }
@@ -138,7 +139,7 @@ export function SetupSheet(props: {
         await sleep(2000);
       }
       if (!sig.cancelled) {
-        setMessage('Телефон не вернулся в домашнюю сеть. Подключитесь к ней в Настройках → Wi‑Fi.');
+        setMessage(t('Телефон не вернулся в домашнюю сеть. Подключитесь к ней в Настройках → Wi‑Fi.'));
         setStep('failed');
       }
     })();
@@ -156,7 +157,7 @@ export function SetupSheet(props: {
       const ip = await Network.getIpAddressAsync().catch(() => null);
       const subnet = subnetOf(ip);
       if (!subnet || isModuleApNetwork(ip)) {
-        setMessage('Телефон не подключён к домашней сети Wi‑Fi.');
+        setMessage(t('Телефон не подключён к домашней сети Wi‑Fi.'));
         setStep('failed');
         return;
       }
@@ -191,7 +192,7 @@ export function SetupSheet(props: {
   const apply = async () => {
     const err = validateCredentials(ssid, password);
     if (err) {
-      setCredError(CRED_ERRORS[err]);
+      setCredError(t(CRED_ERRORS[err]));
       return;
     }
     tap();
@@ -204,7 +205,7 @@ export function SetupSheet(props: {
       setPhase((p) => (p === 'sending' ? 'rebooting' : p));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (e) {
-      setMessage(`Не удалось отправить настройки: ${(e as Error).message}`);
+      setMessage(t('Не удалось отправить настройки: {p0}', { p0: (e as Error).message }));
       setStep('failed');
     }
   };
@@ -222,7 +223,7 @@ export function SetupSheet(props: {
       await client.resetWifi();
       setStep('joinAp');
     } catch {
-      setResetError(`Модуль не отвечает по адресу ${props.knownHost}. Сбросьте его кнопкой RESET.`);
+      setResetError(t('Модуль не отвечает по адресу {p0}. Сбросьте его кнопкой RESET.', { p0: props.knownHost }));
     } finally {
       setResetting(false);
     }
@@ -252,10 +253,10 @@ export function SetupSheet(props: {
       <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={['bottom']}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" onPress={close} hitSlop={12}>
-            <Text style={[styles.headerAction, { color: c.muted }]}>{step === 'done' ? '' : 'Отмена'}</Text>
+            <Text style={[styles.headerAction, { color: c.muted }]}>{step === 'done' ? '' : t('Отмена')}</Text>
           </Pressable>
           <Text style={[styles.headerTitle, { color: c.foreground }]} accessibilityRole="header">
-            Подключение модуля
+            {t('Подключение модуля')}
           </Text>
           <View style={styles.headerSpacer} />
         </View>
@@ -264,17 +265,17 @@ export function SetupSheet(props: {
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {step === 'choose' ? (
               <>
-                <Title c={c}>Как подключаем?</Title>
+                <Title c={c}>{t('Как подключаем?')}</Title>
                 <Option
                   icon="magnify"
-                  title="Найти модуль в сети"
-                  text="Модуль уже работает в вашей домашней Wi‑Fi сети."
+                  title={t('Найти модуль в сети')}
+                  text={t('Модуль уже работает в вашей домашней Wi‑Fi сети.')}
                   onPress={() => go('search')}
                 />
                 <Option
                   icon="wifi-plus"
-                  title="Подключить новый модуль"
-                  text="Модуль после сброса или ещё не настроен: подключим его к домашнему Wi‑Fi."
+                  title={t('Подключить новый модуль')}
+                  text={t('Модуль после сброса или ещё не настроен: подключим его к домашнему Wi‑Fi.')}
                   onPress={() => go('reset')}
                 />
               </>
@@ -282,21 +283,21 @@ export function SetupSheet(props: {
 
             {step === 'reset' ? (
               <>
-                <Title c={c}>Сбросьте модуль</Title>
+                <Title c={c}>{t('Сбросьте модуль')}</Title>
                 <Steps
                   items={[
-                    'Нажмите и удерживайте кнопку RESET на модуле, пока светодиод не погаснет.',
-                    'Отпустите кнопку и подождите около 20 секунд.',
-                    `Модуль создаст открытую сеть Wi‑Fi «${AP_SSID}».`,
+                    t('Нажмите и удерживайте кнопку RESET на модуле, пока светодиод не погаснет.'),
+                    t('Отпустите кнопку и подождите около 20 секунд.'),
+                    t('Модуль создаст открытую сеть Wi‑Fi «{AP_SSID}».', { AP_SSID }),
                   ]}
                 />
                 <Note c={c} icon="information-outline">
-                  Расписание и настройки приточки при этом не теряются: сбрасываются только настройки Wi‑Fi модуля.
+                  {t('Расписание и настройки приточки при этом не теряются: сбрасываются только настройки Wi‑Fi модуля.')}
                 </Note>
-                <Primary onPress={() => go('joinAp')}>Модуль сброшен</Primary>
+                <Primary onPress={() => go('joinAp')}>{t('Модуль сброшен')}</Primary>
                 {props.knownHost ? (
                   <Secondary c={c} onPress={remoteReset} busy={resetting}>
-                    Сбросить из приложения
+                    {t('Сбросить из приложения')}
                   </Secondary>
                 ) : null}
                 {resetError ? (
@@ -309,16 +310,16 @@ export function SetupSheet(props: {
 
             {step === 'joinAp' ? (
               <>
-                <Title c={c}>Подключитесь к модулю</Title>
+                <Title c={c}>{t('Подключитесь к модулю')}</Title>
                 <Steps
                   items={[
-                    'Откройте Настройки → Wi‑Fi на телефоне.',
-                    `Выберите сеть «${AP_SSID}» (без пароля).`,
-                    'Если iOS предупредит, что в сети нет интернета, оставайтесь в ней.',
-                    'Вернитесь в это приложение.',
+                    t('Откройте Настройки → Wi‑Fi на телефоне.'),
+                    t('Выберите сеть «{AP_SSID}» (без пароля).', { AP_SSID }),
+                    t('Если iOS предупредит, что в сети нет интернета, оставайтесь в ней.'),
+                    t('Вернитесь в это приложение.'),
                   ]}
                 />
-                <Waiting c={c} text={`Ждём подключения к «${AP_SSID}»…`} />
+                <Waiting c={c} text={t('Ждём подключения к «{AP_SSID}»…', { AP_SSID })} />
                 {debug ? <Text style={[styles.debug, { color: c.muted }]}>{debug}</Text> : null}
               </>
             ) : null}
@@ -326,9 +327,9 @@ export function SetupSheet(props: {
             {step === 'credentials' ? (
               <>
                 <Note c={c} icon="check-circle" color={c.accent}>
-                  Модуль найден. Теперь укажите домашнюю сеть, к которой он будет подключаться.
+                  {t('Модуль найден. Теперь укажите домашнюю сеть, к которой он будет подключаться.')}
                 </Note>
-                <Field c={c} label="Название сети (SSID)" nativeID="ssid">
+                <Field c={c} label={t('Название сети (SSID)')} nativeID="ssid">
                   <TextInput
                     accessibilityLabelledBy="ssid"
                     value={ssid}
@@ -339,12 +340,12 @@ export function SetupSheet(props: {
                     autoCapitalize="none"
                     autoCorrect={false}
                     textContentType="none"
-                    placeholder="Например, Home_WiFi"
+                    placeholder={t('Например, Home_WiFi')}
                     placeholderTextColor={c.muted}
                     style={[styles.input, { color: c.foreground, backgroundColor: c.card, borderColor: c.border }]}
                   />
                 </Field>
-                <Field c={c} label="Пароль Wi‑Fi" nativeID="pass">
+                <Field c={c} label={t('Пароль Wi‑Fi')} nativeID="pass">
                   <View>
                     <TextInput
                       accessibilityLabelledBy="pass"
@@ -366,7 +367,7 @@ export function SetupSheet(props: {
                     />
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+                      accessibilityLabel={showPassword ? t('Скрыть пароль') : t('Показать пароль')}
                       onPress={() => setShowPassword((v) => !v)}
                       style={styles.eye}
                       hitSlop={8}
@@ -385,19 +386,19 @@ export function SetupSheet(props: {
                   </Text>
                 ) : null}
                 <Note c={c} icon="wifi-alert">
-                  Модуль работает только с сетями 2,4 ГГц. Если у роутера отдельная сеть 5 ГГц, выберите 2,4 ГГц.
+                  {t('Модуль работает только с сетями 2,4 ГГц. Если у роутера отдельная сеть 5 ГГц, выберите 2,4 ГГц.')}
                 </Note>
-                <Primary onPress={apply}>Подключить модуль</Primary>
+                <Primary onPress={apply}>{t('Подключить модуль')}</Primary>
               </>
             ) : null}
 
             {step === 'applying' ? (
               <>
                 {phase === 'sending' ? (
-                  <Waiting c={c} text="Отправляем настройки модулю…" />
+                  <Waiting c={c} text={t('Отправляем настройки модулю…')} />
                 ) : (
                   <Note c={c} icon="check-circle" color={c.accent}>
-                    Настройки отправлены. Модуль перезагружается и подключается к сети «{ssid.trim()}».
+                    {t('Настройки отправлены. Модуль перезагружается и подключается к сети «{ssid}».', { ssid: ssid.trim() })}
                   </Note>
                 )}
 
@@ -408,30 +409,30 @@ export function SetupSheet(props: {
                   >
                     <View style={styles.calloutHead}>
                       <MaterialCommunityIcons name="wifi-arrow-left-right" size={icon.lg} color={c.warning} />
-                      <Text style={[styles.calloutTitle, { color: c.foreground }]}>Вернитесь в домашний Wi‑Fi</Text>
+                      <Text style={[styles.calloutTitle, { color: c.foreground }]}>{t('Вернитесь в домашний Wi‑Fi')}</Text>
                     </View>
                     <Text style={[styles.text, { color: c.foreground }]}>
-                      Откройте Настройки → Wi‑Fi и выберите сеть «{ssid.trim()}», затем вернитесь в приложение.
+                      {t('Откройте Настройки → Wi‑Fi и выберите сеть «{ssid}», затем вернитесь в приложение.', { ssid: ssid.trim() })}
                     </Text>
                     <Text style={[styles.noteText, { color: c.muted }]}>
-                      Обычно iPhone переключается сам через 20–30 секунд, когда сеть «{AP_SSID}» пропадает.
+                      {t('Обычно iPhone переключается сам через 20–30 секунд, когда сеть «{ap}» пропадает.', { ap: AP_SSID })}
                     </Text>
                   </View>
                 ) : null}
 
                 <Timeline
                   items={[
-                    { label: 'Настройки отправлены', state: phase === 'sending' ? 'active' : 'done' },
+                    { label: t('Настройки отправлены'), state: phase === 'sending' ? 'active' : 'done' },
                     {
-                      label: 'Модуль перезагружается',
+                      label: t('Модуль перезагружается'),
                       state: phase === 'sending' ? 'todo' : phase === 'rebooting' ? 'active' : 'done',
                     },
                     {
-                      label: 'Телефон возвращается в домашнюю сеть',
-                      hint: phase === 'waitHome' && phoneNet ? `Сейчас: ${phoneNet}` : undefined,
+                      label: t('Телефон возвращается в домашнюю сеть'),
+                      hint: phase === 'waitHome' && phoneNet ? t('Сейчас: {phoneNet}', { phoneNet }) : undefined,
                       state: phase === 'waitHome' ? 'action' : phase === 'backHome' ? 'done' : 'todo',
                     },
-                    { label: 'Поиск модуля в сети', state: phase === 'backHome' ? 'active' : 'todo' },
+                    { label: t('Поиск модуля в сети'), state: phase === 'backHome' ? 'active' : 'todo' },
                   ]}
                 />
                 {debug ? <Text style={[styles.debug, { color: c.muted }]}>{debug}</Text> : null}
@@ -440,22 +441,22 @@ export function SetupSheet(props: {
 
             {step === 'search' ? (
               <>
-                <Title c={c}>Ищем модуль в сети</Title>
+                <Title c={c}>{t('Ищем модуль в сети')}</Title>
                 <View style={[styles.progressTrack, { backgroundColor: c.track }]}>
                   <View style={[styles.progressFill, { backgroundColor: c.accent, flex: progress }]} />
                   <View style={{ flex: 1 - progress }} />
                 </View>
                 <Text style={[styles.text, { color: c.muted }]}>
-                  Проверяем адреса домашней сети… {Math.round(progress * 100)}%
+                  {t('Проверяем адреса домашней сети…')} {Math.round(progress * 100)}%
                 </Text>
               </>
             ) : null}
 
             {step === 'pick' ? (
               <>
-                <Title c={c}>Найдено несколько модулей</Title>
+                <Title c={c}>{t('Найдено несколько модулей')}</Title>
                 {found.map((h) => (
-                  <Option key={h} icon="router-wireless" title={h} text="Модуль VentControl" onPress={() => finish(h)} />
+                  <Option key={h} icon="router-wireless" title={h} text={t('Модуль VentControl')} onPress={() => finish(h)} />
                 ))}
               </>
             ) : null}
@@ -464,8 +465,8 @@ export function SetupSheet(props: {
               <>
                 <View style={styles.hero}>
                   <MaterialCommunityIcons name="check-circle" size={64} color={c.accent} />
-                  <Title c={c}>Модуль подключён</Title>
-                  <Text style={[styles.text, { color: c.muted }]}>Адрес в сети: {found[0]}</Text>
+                  <Title c={c}>{t('Модуль подключён')}</Title>
+                  <Text style={[styles.text, { color: c.muted }]}>{t('Адрес в сети: {host}', { host: found[0] })}</Text>
                 </View>
                 <Primary
                   onPress={() => {
@@ -473,25 +474,25 @@ export function SetupSheet(props: {
                     props.onClose();
                   }}
                 >
-                  Готово
+                  {t('Готово')}
                 </Primary>
               </>
             ) : null}
 
             {step === 'failed' ? (
               <>
-                <Title c={c}>Модуль не найден</Title>
+                <Title c={c}>{t('Модуль не найден')}</Title>
                 {message ? <Text style={[styles.text, { color: c.foreground }]}>{message}</Text> : null}
                 <Steps
                   items={[
-                    'Светодиод горит постоянно — модуль в сети: проверьте, что телефон в той же Wi‑Fi сети, и повторите поиск.',
-                    'Мигает 1 раз в секунду — модуль не может подключиться к роутеру: неверный пароль или сеть 5 ГГц. Сбросьте модуль и настройте заново.',
-                    'Мигает 2 раза в секунду — модуль не видит приточку: проверьте провод к вентустановке.',
+                    t('Светодиод горит постоянно — модуль в сети: проверьте, что телефон в той же Wi‑Fi сети, и повторите поиск.'),
+                    t('Мигает 1 раз в секунду — модуль не может подключиться к роутеру: неверный пароль или сеть 5 ГГц. Сбросьте модуль и настройте заново.'),
+                    t('Мигает 2 раза в секунду — модуль не видит приточку: проверьте провод к вентустановке.'),
                   ]}
                 />
-                <Primary onPress={() => go('search')}>Искать снова</Primary>
+                <Primary onPress={() => go('search')}>{t('Искать снова')}</Primary>
                 <Secondary c={c} onPress={() => go('reset')}>
-                  Настроить модуль заново
+                  {t('Настроить модуль заново')}
                 </Secondary>
               </>
             ) : null}
@@ -540,7 +541,15 @@ function Timeline({ items }: { items: { label: string; hint?: string; state: Tim
     <Card style={styles.steps}>
       {items.map((it) => {
         const l = look[it.state];
-        const label = `${it.label}${it.state === 'done' ? ', готово' : it.state === 'action' ? ', требуется ваше действие' : it.state === 'active' ? ', выполняется' : ''}`;
+        const suffix =
+          it.state === 'done'
+            ? t('готово')
+            : it.state === 'action'
+              ? t('требуется ваше действие')
+              : it.state === 'active'
+                ? t('выполняется')
+                : '';
+        const label = suffix ? `${it.label}, ${suffix}` : it.label;
         return (
           <View key={it.label} style={styles.stepRow} accessible accessibilityLabel={label}>
             {it.state === 'active' ? (

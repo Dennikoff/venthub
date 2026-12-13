@@ -77,8 +77,14 @@ export const Input = {
   phaseC: 24,
   flags: 25,
   minSpeed: 27,
+  /** Heater stage powers, kW: low byte stage 1 (smooth), high byte stage 2. */
+  stagePower12: 28,
+  /** Low byte stage 3, high byte stage 4, kW. */
+  stagePower34: 30,
   /** Seconds until the next mode (0..180). */
   nextModeIn: 32,
+  /** Recirculation type: 1 = none, 2 = 0–10 V. */
+  recircType: 37,
 } as const;
 
 export const OutputRole = { none: 0, supplySpeed: 1, cooling: 2, recirc: 3, recuperation: 4, water: 5, electric: 6, exhaustSpeed: 7 } as const;
@@ -291,6 +297,12 @@ export interface VentStatus {
   controllerType: string;
   firmware: string;
   heaterType: string;
+  /** Heater stage powers from the controller configuration, kW (stage 1 = smooth). */
+  heaterStagesKw: [number, number, number, number];
+  /** Electric power drawn by the heater right now, kW (stages × outputs). */
+  heaterKw: number;
+  /** False when the unit has no recirculation damper (input 37 = 1). */
+  hasRecirculation: boolean;
   /** Phase currents, A; null when the controller has no current sensors (0xFFFF). */
   currents: [number, number, number] | null;
   flags: number;
@@ -299,6 +311,19 @@ export interface VentStatus {
 /** Polling layout used by the official app. */
 export const HOLDING_BLOCK = { addr: 1, count: 6 };
 export const INPUT_BLOCK = { addr: 1, count: 71 };
+
+/**
+ * Smooth stage 1 follows its 0–10 V output (only while its contactor is on, flag bit 9);
+ * stages 2–4 are relays (flag bits 3–5) and run at full power.
+ */
+export function heaterKwNow(stages: [number, number, number, number], output: number, flags: number): number {
+  const stage1 = flags & Flag.heaterContactor ? (stages[0] * output) / 255 : 0;
+  const relays =
+    (flags & Flag.heaterStage2 ? stages[1] : 0) +
+    (flags & Flag.heaterStage3 ? stages[2] : 0) +
+    (flags & Flag.heaterStage4 ? stages[3] : 0);
+  return Math.round((stage1 + relays) * 100) / 100;
+}
 
 /** Value of the 0–10 V output assigned to `role`, or null if none is. */
 function outputFor(i: (reg: number) => number, role: number): number | null {
@@ -322,6 +347,14 @@ export function decodeStatus(holding: number[], input: number[]): VentStatus {
   const maxSetpointRaw = i(Input.maxSetpoint);
   // ADC is 0..1023; anything above means "no sensor" (our unit reports 0xFFFF)
   const hasCurrents = [Input.phaseA, Input.phaseB, Input.phaseC].every((r) => i(r) <= 1023);
+  const heaterTypeCode = i(Input.heaterType);
+  const electric = heaterTypeCode >= 2 && heaterTypeCode <= 5;
+  const stages: [number, number, number, number] = [
+    i(Input.stagePower12) & 0xff,
+    i(Input.stagePower12) >> 8,
+    i(Input.stagePower34) & 0xff,
+    i(Input.stagePower34) >> 8,
+  ].map((v) => (v <= 100 ? v : 0)) as [number, number, number, number];
   const amps = (r: number) => Math.round((i(r) / 25.4) * 10) / 10;
   return {
     state,
@@ -346,6 +379,9 @@ export function decodeStatus(holding: number[], input: number[]): VentStatus {
     controllerType: CONTROLLER_TYPES[i(Input.controllerType) & 0xff] ?? `тип ${i(Input.controllerType) & 0xff}`,
     firmware: `${Math.floor(fw / 10)}.${fw % 10}`,
     heaterType: HEATER_TYPES[i(Input.heaterType)] ?? '—',
+    hasRecirculation: i(Input.recircType) === 2,
+    heaterStagesKw: stages,
+    heaterKw: electric ? heaterKwNow(stages, heater, flags) : 0,
     currents: hasCurrents ? [amps(Input.phaseA), amps(Input.phaseB), amps(Input.phaseC)] : null,
     flags,
   };

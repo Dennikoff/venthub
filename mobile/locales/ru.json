@@ -1,0 +1,4 @@
+{
+  "CFBundleDisplayName": "VentHub",
+  "NSLocalNetworkUsageDescription": "Приложению нужен доступ к локальной сети, чтобы управлять приточкой и другими устройствами дома."
+}

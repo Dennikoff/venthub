@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { locale, t } from '../i18n';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -8,6 +9,7 @@ import { clockDriftMinutes, decodeClock } from '../devices/ventcontrol/clock';
 import type { VentStatus } from '../devices/ventcontrol/protocol';
 import { DEMO_HOST } from '../devices/ventcontrol/simulator';
 import { activeAlarms, type AlarmEntry } from '../devices/ventcontrol/useAlarmLog';
+import { estimateAirflow } from '../devices/ventcontrol/useAirflow';
 import { Card, tap } from './components';
 import { font, icon, radius, space, useColors, type Colors } from './theme';
 
@@ -19,10 +21,12 @@ const two = (n: number) => String(n).padStart(2, '0');
 /** "8 мин", "2 ч 5 мин", "396 дн" — the clock can be off by a lot after a power loss. */
 function formatDrift(minutes: number) {
   const m = Math.abs(minutes);
-  if (m < 60) return `${m} мин`;
-  if (m < 24 * 60) return `${Math.floor(m / 60)} ч ${m % 60} мин`;
-  return `${Math.round(m / (24 * 60))} дн`;
+  if (m < 60) return t('{m} мин', { m });
+  if (m < 24 * 60) return t('{p0} ч {p1} мин', { p0: Math.floor(m / 60), p1: m % 60 });
+  return t('{p0} дн', { p0: Math.round(m / (24 * 60)) });
 }
+
+const fmt = (n: number, digits = 2) => n.toLocaleString(locale(), { maximumFractionDigits: digits });
 
 const formatDateTime = (d: Date) =>
   `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -31,6 +35,9 @@ export function StatusSheet(props: {
   visible: boolean;
   host: string;
   status: VentStatus | null;
+  heaterAvg: number | null;
+  heaterKwAvg: number | null;
+  ratedAirflow: number | null;
   withClient: WithClient;
   alarmLog: AlarmEntry[];
   onClearAlarmLog: () => void;
@@ -51,9 +58,9 @@ export function StatusSheet(props: {
     try {
       const after = await props.withClient((cl) => cl.setClock(new Date()));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      setSyncResult(after ? `Время установлено: ${formatDateTime(after)}` : 'Время отправлено');
+      setSyncResult(after ? t('Время установлено: {p0}', { p0: formatDateTime(after) }) : t('Время отправлено'));
     } catch (e) {
-      setSyncResult(`Не удалось: ${(e as Error).message}`);
+      setSyncResult(t('Не удалось: {p0}', { p0: (e as Error).message }));
     } finally {
       setSyncing(false);
     }
@@ -110,10 +117,10 @@ export function StatusSheet(props: {
         <View style={styles.header}>
           <View style={styles.headerSide} />
           <Text style={[styles.headerTitle, { color: c.foreground }]} accessibilityRole="header">
-            Статус системы
+            {t('Статус системы')}
           </Text>
           <Pressable accessibilityRole="button" onPress={props.onClose} hitSlop={12} style={styles.headerSide}>
-            <Text style={[styles.headerAction, { color: c.accent }]}>Готово</Text>
+            <Text style={[styles.headerAction, { color: c.accent }]}>{t('Готово')}</Text>
           </Pressable>
         </View>
 
@@ -121,38 +128,69 @@ export function StatusSheet(props: {
           {!raw && !error ? <ActivityIndicator color={c.muted} /> : null}
           {error ? (
             <Text style={[styles.text, { color: c.danger }]} accessibilityLiveRegion="polite">
-              Нет связи с модулем: {error}
+              {t('Нет связи с модулем:')} {error}
             </Text>
           ) : null}
 
-          <Section c={c} title="Установка">
-            <Row c={c} label="Режим" value={s ? s.stateText : '—'} warn={s?.state === 'alarm'} />
-            {s?.state === 'starting' ? <Row c={c} label="Прогрев, осталось" value={`${s.startCountdown} с`} /> : null}
-            {s?.state === 'stopping' ? <Row c={c} label="До остановки" value={`${s.stopCountdown} с`} /> : null}
-            <Row c={c} label="Т канала (приточный воздух)" value={s ? `${signed(s.supplyTemp)} °C` : '—'} />
-            <Row c={c} label="Уставка температуры" value={s ? `${signed(s.tempSetpoint)} °C` : '—'} />
-            <Row c={c} label="Скорость (задание)" value={s ? `${s.speedPercent} % (мин. ${s.minSpeed} %)` : '—'} />
+          <Section c={c} title={t('Установка')}>
+            <Row c={c} label={t('Режим')} value={s ? t(s.stateText) : '—'} warn={s?.state === 'alarm'} />
+            {s?.state === 'starting' ? <Row c={c} label={t('Прогрев, осталось')} value={t('{p0} с', { p0: s.startCountdown })} /> : null}
+            {s?.state === 'stopping' ? <Row c={c} label={t('До остановки')} value={t('{p0} с', { p0: s.stopCountdown })} /> : null}
+            <Row c={c} label={t('Т канала (приточный воздух)')} value={s ? `${signed(s.supplyTemp)} °C` : '—'} />
+            <Row c={c} label={t('Уставка температуры')} value={s ? `${signed(s.tempSetpoint)} °C` : '—'} />
+            <Row c={c} label={t('Скорость (задание)')} value={s ? t('{p0} % (мин. {p1} %)', { p0: s.speedPercent, p1: s.minSpeed }) : '—'} />
             <Row
               c={c}
-              label="Вентилятор (выход)"
+              label={t('Вентилятор (выход)')}
               value={s ? `${Math.round((s.fanOutput / 255) * 100)} %` : '—'}
             />
-            <Row c={c} label="Нагрев электричеством" value={s ? `${s.heaterPercent} %` : '—'} last />
-          </Section>
-
-          <Section c={c} title="Часы контроллера">
-            <Row c={c} label="Время в контроллере" value={clock ? formatDateTime(clock) : '—'} />
+            <Row c={c} label={t('Нагрев сейчас (импульсы)')} value={s ? `${s.heaterPercent} %` : '—'} />
             <Row
               c={c}
-              label="Отклонение от телефона"
-              value={drift === null ? '—' : drift === 0 ? 'нет' : `${drift > 0 ? '+' : '−'}${formatDrift(drift)}`}
+              label={t('Нагрев в среднем за минуту')}
+              value={props.heaterAvg === null ? t('считаем…') : `${props.heaterAvg} %`}
+            />
+            <Row
+              c={c}
+              label={t('Потребление нагревом (ср.)')}
+              value={
+                props.heaterKwAvg === null
+                  ? t('считаем…')
+                  : t('{p0} кВт · ≈ {p1} кВт·ч/сут', { p0: fmt(props.heaterKwAvg), p1: fmt(props.heaterKwAvg * 24, 1) })
+              }
+            />
+            <Row
+              c={c}
+              label={t('Ступени нагревателя')}
+              value={s ? s.heaterStagesKw.filter((p) => p > 0).join(' + ') + t(' кВт') : '—'}
+            />
+            <Row
+              c={c}
+              label={t('Расход воздуха (оценка)')}
+              value={
+                !s
+                  ? '—'
+                  : props.ratedAirflow
+                    ? t('≈ {p0} м³/ч', { p0: estimateAirflow(props.ratedAirflow, Math.round((s.fanOutput / 255) * 100)) })
+                    : t('укажите в настройках')
+              }
+              last
+            />
+          </Section>
+
+          <Section c={c} title={t('Часы контроллера')}>
+            <Row c={c} label={t('Время в контроллере')} value={clock ? formatDateTime(clock) : '—'} />
+            <Row
+              c={c}
+              label={t('Отклонение от телефона')}
+              value={drift === null ? '—' : drift === 0 ? t('нет') : `${drift > 0 ? '+' : '−'}${formatDrift(drift)}`}
               warn={drift !== null && Math.abs(drift) >= 3}
               last
             />
           </Section>
           {drift !== null && Math.abs(drift) >= 3 ? (
             <Text style={[styles.hint, { color: c.muted }]}>
-              Расписание срабатывает по часам контроллера, поэтому события будут смещены на {formatDrift(drift)}.
+              {t('Расписание срабатывает по часам контроллера, поэтому события будут смещены на {drift}.', { drift: formatDrift(drift) })}
             </Text>
           ) : null}
           <Pressable
@@ -184,7 +222,7 @@ export function StatusSheet(props: {
                     { color: drift !== null && Math.abs(drift) >= 3 ? c.onAccent : c.foreground },
                   ]}
                 >
-                  Синхронизировать с телефоном
+                  {t('Синхронизировать с телефоном')}
                 </Text>
               </>
             )}
@@ -195,51 +233,51 @@ export function StatusSheet(props: {
             </Text>
           ) : null}
 
-          <Section c={c} title="Аварии">
+          <Section c={c} title={t('Аварии')}>
             {active.length ? (
               active.map((a, k) => (
                 <View key={a} style={[styles.pending, k < active.length - 1 && styles.divider, { borderColor: c.border }]}>
                   <MaterialCommunityIcons name="alert" size={icon.md} color={c.danger} />
-                  <Text style={[styles.text, styles.pendingText, { color: c.foreground }]}>{a}</Text>
+                  <Text style={[styles.text, styles.pendingText, { color: c.foreground }]}>{t(a)}</Text>
                 </View>
               ))
             ) : (
               <View style={styles.pending}>
                 <MaterialCommunityIcons name="check-circle" size={icon.md} color={c.accent} />
-                <Text style={[styles.text, styles.pendingText, { color: c.foreground }]}>Активных аварий нет</Text>
+                <Text style={[styles.text, styles.pendingText, { color: c.foreground }]}>{t('Активных аварий нет')}</Text>
               </View>
             )}
           </Section>
 
-          <Section c={c} title="Журнал аварий">
+          <Section c={c} title={t('Журнал аварий')}>
             {props.alarmLog.length ? (
               <>
                 {props.alarmLog.slice(0, 20).map((e, k) => (
-                  <Row key={`${e.at}${e.text}`} c={c} label={e.text} value={formatDateTime(new Date(e.at))} last={k === Math.min(props.alarmLog.length, 20) - 1} />
+                  <Row key={`${e.at}${e.text}`} c={c} label={t(e.text)} value={formatDateTime(new Date(e.at))} last={k === Math.min(props.alarmLog.length, 20) - 1} />
                 ))}
               </>
             ) : (
-              <Text style={[styles.hint, styles.logEmpty, { color: c.muted }]}>Пока пусто.</Text>
+              <Text style={[styles.hint, styles.logEmpty, { color: c.muted }]}>{t('Пока пусто.')}</Text>
             )}
           </Section>
           <Text style={[styles.hint, { color: c.muted }]}>
-            Контроллер не хранит историю, поэтому журнал ведёт приложение: аварии записываются, когда приложение открыто.
+            {t('Контроллер не хранит историю, поэтому журнал ведёт приложение: аварии записываются, когда приложение открыто.')}
           </Text>
           {props.alarmLog.length ? (
             <Pressable accessibilityRole="button" onPress={props.onClearAlarmLog} style={styles.clear} hitSlop={8}>
-              <Text style={[styles.clearText, { color: c.danger }]}>Очистить журнал</Text>
+              <Text style={[styles.clearText, { color: c.danger }]}>{t('Очистить журнал')}</Text>
             </Pressable>
           ) : null}
 
-          <Section c={c} title="Контроллер">
-            <Row c={c} label="Модуль" value={props.host === DEMO_HOST ? 'Демо‑режим' : props.host} />
-            <Row c={c} label="Номер контроллера" value={s ? String(s.controllerId) : '—'} />
-            <Row c={c} label="Тип / прошивка" value={s ? `${s.controllerType} · ${s.firmware}` : '—'} />
-            <Row c={c} label="Нагреватель" value={s ? s.heaterType : '—'} />
+          <Section c={c} title={t('Контроллер')}>
+            <Row c={c} label={t('Модуль')} value={props.host === DEMO_HOST ? t('Демо‑режим') : props.host} />
+            <Row c={c} label={t('Номер контроллера')} value={s ? String(s.controllerId) : '—'} />
+            <Row c={c} label={t('Тип / прошивка')} value={s ? `${s.controllerType} · ${s.firmware}` : '—'} />
+            <Row c={c} label={t('Нагреватель')} value={s ? t(s.heaterType) : '—'} />
             <Row
               c={c}
-              label="Токи фаз A / B / C"
-              value={!s ? '—' : s.currents ? s.currents.map((a) => a.toFixed(1)).join(' / ') + ' А' : 'нет датчиков'}
+              label={t('Токи фаз A / B / C')}
+              value={!s ? '—' : s.currents ? s.currents.map((a) => a.toFixed(1)).join(' / ') + t(' А') : t('нет датчиков')}
               last
             />
           </Section>
@@ -253,16 +291,16 @@ export function StatusSheet(props: {
             }}
             style={styles.expander}
           >
-            <Text style={[styles.sectionTitle, { color: c.muted }]}>Для специалистов: регистры</Text>
+            <Text style={[styles.sectionTitle, { color: c.muted }]}>{t('Для специалистов: регистры')}</Text>
             <MaterialCommunityIcons name={showRegs ? 'chevron-up' : 'chevron-down'} size={icon.md} color={c.muted} />
           </Pressable>
           {showRegs && raw ? (
             <Card>
               <Text style={[styles.hint, { color: c.muted }]}>
-                Обновляется каждые 1,5 с. Изменившиеся значения подсвечены.
+                {t('Обновляется каждые 1,5 с. Изменившиеся значения подсвечены.')}
               </Text>
               <RegGrid c={c} prefix="h" title="Holding 1–6" start={1} values={raw.holding} changed={changed} />
-              <RegGrid c={c} prefix="h" title="Holding 48–55 (часы)" start={48} values={raw.clock} changed={changed} />
+              <RegGrid c={c} prefix="h" title={t('Holding 48–55 (часы)')} start={48} values={raw.clock} changed={changed} />
               <RegGrid c={c} prefix="i" title="Input 1–71" start={1} values={raw.input} changed={changed} />
             </Card>
           ) : null}

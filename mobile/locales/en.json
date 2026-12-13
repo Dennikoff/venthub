@@ -1,0 +1,4 @@
+{
+  "CFBundleDisplayName": "VentHub",
+  "NSLocalNetworkUsageDescription": "VentHub needs local network access to control your ventilation unit and other devices at home."
+}
