@@ -1,0 +1,141 @@
+# VentControl Wi‑Fi module — protocol notes
+
+Reverse‑engineered 2026‑12‑13 from traffic of the official VentControl iOS app
+(ELECTROTEST ENGINEERING), module in access‑point mode. Raw capture: `~/Desktop/vent.pcap`.
+
+## Hardware
+- Wi‑Fi module "VentControl" (ESP, MAC prefix `e8:68:e7` = Espressif), wired to the unit's controller via twisted pair (RS‑485).
+- AP mode: SSID `VentControl`, open, channel 1, module IP `192.168.4.1`, client gets `192.168.4.2`.
+- Client mode: joins home Wi‑Fi via DHCP (was `192.168.1.112`). Official app finds it by scanning the subnet.
+- LED: steady = ready; 1 blink/s = connecting Wi‑Fi; 2 blinks/s = no link to the controller.
+- RESET button (hold until LED goes off) → factory AP mode.
+
+## Transport
+- TCP port **502**, one persistent connection. No HTTP.
+- **Not Modbus TCP (no MBAP header).** Each request is:
+  `8 bytes prefix (all 0x00 — presumably the "device password", empty)` + **Modbus RTU frame with CRC16**.
+- Responses are plain Modbus RTU frames (no prefix). Slave address **1**.
+- Standard Modbus TCP requests get no reply at all (timeout).
+- Occasional request timeouts happen (seen once after ~45 s of polling every 4 s) — client needs timeout + reconnect/retry.
+- **Verified 2026‑12‑13 from a Mac (client mode, 192.168.1.112):** read status and start command (hold 6 = 1) work without the official app;
+  start sequence observed: state 1 with 40 s countdown (heater output 255 for the last ~10 s), then state 3 with fan output 127 @ 50 %.
+
+Example (read holding 1..6):
+```
+>  00 00 00 00 00 00 00 00 | 01 03 00 01 00 06 94 08
+<  01 03 0c 0032 0029 0000 0064 0000 0000 e5 91
+```
+
+## Polling done by the app (~every 0.5 s, cyclic)
+- `FC03 addr 1, count 6`  — settings
+- `FC03 addr 48, count 8` — unknown (reg 48 increments ~once per minute — clock/counter?)
+- `FC04 addr 1, count 71` — status
+
+## Holding registers (FC03 read / FC16 write, single register)
+| Reg | Meaning | Observed |
+|----|----|----|
+| 1 | Fan speed setpoint, % | 50 ↔ 60 per app step (step 10). Controller sets 100 during stop‑purge, then back |
+| 2 | Temperature setpoint, **°C = raw − 30** | 41 = +11 °C, 42 = +12 °C (confirmed against app UI). **Controller clamps to min +10 °C**: writing 35 (+5 °C) is ACKed but reads back 40 |
+| 3 | ? | 0 |
+| 4 | ? (max speed?) | 100 |
+| 5 | ? | 0 |
+| 6 | **Command** | write `1` = start, `3` = stop. Reads back 0 |
+
+Write example (start): `00×8 | 01 10 00 06 00 01 02 00 01 67 f6`
+
+## Input registers (FC04, addr 1..71) — partial
+| Reg | Meaning (hypothesis) | Observed |
+|----|----|----|
+| 4 | **State**: 0 off, 1 starting (damper opening), 3 running, 8 stopping (heater purge) | 0→1→3→8→0 |
+| 5 | Start countdown, s | 40 → 0 |
+| 6 | **Supply air temperature** «Т канала» (duct, after heater), °C = raw − 30 | Unit off: 29–30 → −1…0 °C ≈ outdoor (stagnant duct). Running long: 40 → +10 °C = setpoint. Not an outdoor sensor |
+| 7–9 | Other temperature sensors — not connected | always 185 |
+| 10 | Heater output 0..255 → official app «Нагрев электричеством: N %» | 0 / 255 toggling while running |
+| 11 | Fan output 0..255 | 127 @50 %, 153 @60 %, 255 during purge |
+| 16 | Stop purge countdown, s | 10 → 0 (255 = idle) |
+| 19 | **Controller number** — official app header «(null)-14657» | 14657 (friend's unit: 4056) |
+| 21 | ? (damper / heater power) | 255 while starting, 32 running |
+| 25 | Status bitmask | 40960/41472/41540/41028 … |
+| 32 | Some countdown | 180 → … |
+| 41..70 | unused | 0xFFFF |
+
+## Controller clock (holding 48..55)
+BCD‑encoded (e.g. `0x20` = 20). Confirmed 2026‑12‑13 against real time.
+
+| Reg | Meaning |
+|----|----|
+| 48 | minutes (BCD) |
+| 49 | hours (BCD) |
+| 50 | weekday, 1 = Mon … 7 = Sun |
+| 51 | day of month (BCD) |
+| 52 | month (BCD) |
+| 53 | year − 2000 (BCD) |
+| 54 | ? (reads 0x010A; written as its low byte 0x000A) |
+| 55 | **set‑clock flag**: write 1, controller resets it to 0 |
+
+Controller clock drifts noticeably (−6 min at 20:41, −8 min at 22:04 on 2026‑12‑13).
+
+**Set clock** (captured from the official app, verified from our code 2026‑12‑13): one FC16 to 48, count 8:
+`[min, hour, weekday, day, month, year‑2000]` in BCD (weekday 1 = Mon … 7 = Sun, plain), then `reg54 & 0xFF`, then `1`.
+Example (21:04 12.11.2025, Wed): `00×8 | 01 10 0030 0008 10 0004 0021 0003 0012 0011 0025 000a 0001 533b`.
+
+## Weekly schedule (holding 56..139)
+Captured from the official app 2026‑12‑13 (`~/Desktop/vent-schedule.pcap`), decoding verified against the app UI.
+- 7 days (Mon … Sun) × 6 events × 2 registers = 84 registers, day `d` slot `s` at `56 + (d*6 + s)*2`.
+- The app always reads and writes the whole week as two FC03/FC16 blocks: **56 (48 regs)** and **104 (36 regs)**.
+- Event register A: high byte = **value** (`0xFF` = none), low byte = **action**.
+- Event register B: high byte = **minutes (BCD)**, low byte = **hours (BCD)**. `0x0506` = 06:05.
+
+| Action | Meaning (app label) | Value |
+|----|----|----|
+| 0 | НЕТ (no event; value/time are left as is) | — |
+| 1 | Включить установку | 0xFF |
+| 2 | Выключить | 0xFF |
+| 3 | Задать температуру | °C (plain, no +30 offset) |
+| 4 | not seen yet (probably speed) | ? |
+| 5 | Рециркуляция макс | °C |
+| 6 | Рециркуляция мин | °C |
+
+There is **no "schedule enabled" flag** in the controller. Our app's master switch = write all actions as 0 (times kept)
+and keep the real schedule on the phone; switching on writes it back.
+
+## Wi‑Fi settings (text commands, port 502, **no 8‑byte prefix**)
+Captured from the official app 2026‑12‑13 (credentials masked; capture file should be deleted).
+
+| Direction | Bytes | Notes |
+|----|----|----|
+| query | `WF?\0` | |
+| reply (AP mode) | `WF,2,VentControl,,1,0,,` | mode, ssid, password, channel, encryption, device password, … |
+| reply (client mode) | `WF,L` | settings locked/hidden after the first save; RESET to change |
+| set client mode | `WF,1,<ssid>,<password>,0,0,,,` | **no reply**, module reboots and joins the router |
+| set AP mode (remote reset) | `WF,2,VentControl,,1,0,,,` | **verified 2026‑12‑13**: accepted even while locked; module leaves the LAN and brings up the `VentControl` AP. In this AP it still answers `WF?` with `WF,L` (only a physical RESET gives the full AP reply) |
+
+- Mode: `1` = client, `2` = access point. No escaping — commas in SSID/password are impossible.
+- After the set command the official app re‑sent it a few times (it got no reply), still polling Modbus in between.
+- After joining, the module got the same DHCP address as before (192.168.1.112).
+- Discovery: there is no mDNS/broadcast; scan the /24 for TCP 502 and verify with a Modbus read (≈10 s for 254 hosts, 24 parallel).
+- Device password field left empty in the capture; how a non‑empty one changes the 8‑byte prefix is **not verified**.
+
+## Alarms / system status
+"Статус системы" and "Архив аварий" in the official app send **no extra requests** — they are built from the
+regular polling (input 1..71). The alarm archive is therefore kept by the app itself, not by the controller.
+No alarm was active during captures, so the alarm registers are not identified yet. Candidates: input 12, 15, 20
+(0 = no alarm?), input 25 status bitmask (0xA000 idle, 0xA244 running), input 29..38 (digital inputs?).
+Official app shows the current alarm in the «Статус системы» line under the dial (e.g. «Авария! Угроза замораживания
+по воздуху!») and logs it every minute into «Архив аварий» with the controller time while it is active.
+Other guesses: input 1 = 0x0304 (firmware 3.4?), input 18 = 1234 (default password?), input 21 = ? (89..99, not the heater %),
+input 40 = 40 (damper opening time, s).
+
+## Official register map (found 2026‑12‑13)
+Electrotest Engineering «Список регистров Modbus RTU» for CON, CONP, CONPE, CONPW, AT, ATP, OP923, CONPV:
+https://support.wirenboard.com/uploads/short-url/m9RiJTkkHuyXkAb8nEnDCbAkXtj.pdf — matches everything captured above.
+Our unit: input 1 = 0x0304 → type 4 = **CON**, table v3; input 2 = 3 (electric smooth + stages); input 3 = 16 → fw 1.6.
+Corrections to the guesses above (the app code follows the official map, see `mobile/src/devices/ventcontrol/protocol.ts`):
+- input 4 state: 0 off, 1 warm‑up, 2–7 running modes (3 = electric heating), 8 purge, 9 recuperator defrost,
+  **10–32 alarms** (11 = «Угроза замораживания по воздуху», 23 filter, 25 fire, 26 heater protection, …), 27 «demo ended».
+- holding 6: 1 start with warm‑up, 2 start skipping warm‑up, **3 stop or leave the alarm state**, 4 stop + reboot (needs 0x17 in 140).
+- holding 3/4 = min/max recirculation % (not "max speed"); input 27 = min supply speed (20 %); input 17 = max setpoint.
+- input 10/11/12 = 0–10 V outputs Y1..Y4, roles in 13/14/15 (ours: Y1 = electric, Y2 = supply speed).
+- input 21 = electric heater PWM, 22–24 phase current ADC (A = v/25.4; 0xFFFF on our unit = no sensors),
+  25 bit field (bit 12 filter alarm, bit 11 pump alarm, bit 2 damper relay, bit 9 heater contactor, bit 13 timer).
+- The doc marks holding 0x2F–0x8B as "panel only"; the Wi‑Fi module uses 48–55 (clock) and 56–139 (schedule) there.

@@ -1,0 +1,4 @@
+.DS_Store
+# network captures may contain private traffic / Wi-Fi passwords
+*.pcap
+*.pcapng
