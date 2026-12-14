@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { VentControlClient } from '../devices/ventcontrol/client';
+import { decodeAlarmArchive } from '../devices/ventcontrol/alarmArchive';
 import { clockDriftMinutes, decodeClock } from '../devices/ventcontrol/clock';
 import type { VentStatus } from '../devices/ventcontrol/protocol';
 import { DEMO_HOST } from '../devices/ventcontrol/simulator';
@@ -110,6 +111,7 @@ export function StatusSheet(props: {
   const active = activeAlarms(s);
   const clock = raw ? decodeClock(raw.clock) : null;
   const drift = clock ? clockDriftMinutes(clock, now) : null;
+  const archive = raw ? decodeAlarmArchive(raw.input) : null;
 
   return (
     <Modal visible={props.visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={props.onClose}>
@@ -249,7 +251,28 @@ export function StatusSheet(props: {
             )}
           </Section>
 
-          <Section c={c} title={t('Журнал аварий')}>
+          <Section c={c} title={t('Архив аварий контроллера')}>
+            {archive === null ? (
+              <Text style={[styles.hint, styles.logEmpty, { color: c.muted }]}>—</Text>
+            ) : archive.length ? (
+              archive.map((e, k) => (
+                <Row
+                  key={k}
+                  c={c}
+                  label={e.text ? t(e.text) : t('Авария, код {p0}', { p0: e.code })}
+                  value={e.at ? formatDateTime(e.at) : '—'}
+                  last={k === archive.length - 1}
+                />
+              ))
+            ) : (
+              <Text style={[styles.hint, styles.logEmpty, { color: c.muted }]}>{t('Аварий не было.')}</Text>
+            )}
+          </Section>
+          <Text style={[styles.hint, { color: c.muted }]}>
+            {t('Последние 10 аварий хранит сам контроллер, время — по часам контроллера.')}
+          </Text>
+
+          <Section c={c} title={t('Журнал приложения')}>
             {props.alarmLog.length ? (
               <>
                 {props.alarmLog.slice(0, 20).map((e, k) => (
@@ -261,7 +284,7 @@ export function StatusSheet(props: {
             )}
           </Section>
           <Text style={[styles.hint, { color: c.muted }]}>
-            {t('Контроллер не хранит историю, поэтому журнал ведёт приложение: аварии записываются, когда приложение открыто.')}
+            {t('Приложение дополнительно записывает аварии фильтра и насоса, пока оно открыто, — по времени телефона.')}
           </Text>
           {props.alarmLog.length ? (
             <Pressable accessibilityRole="button" onPress={props.onClearAlarmLog} style={styles.clear} hitSlop={8}>

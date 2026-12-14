@@ -4,6 +4,8 @@
  */
 import type { Connection, Connector } from './client';
 import { Command, Flag, Holding, Input, MIN_TEMP_SETPOINT, OutputRole, TEMP_OFFSET, crc16 } from './protocol';
+import { encodeArchiveEntry } from './alarmArchive';
+import { encodePanelFrame, keyByte, PANEL_AWAKE_MS, PanelKey } from './panel';
 import { Action, SCHEDULE_START, encodeSchedule, type Schedule } from './schedule';
 
 export const DEMO_HOST = 'demo';
@@ -48,6 +50,11 @@ class SimulatedModule {
     this.holding[Holding.recircMaxPercent] = 100;
     encodeSchedule(demoSchedule()).forEach((v, i) => (this.holding[SCHEDULE_START + i] = v));
     for (let r = 41; r <= 70; r++) this.input[r] = 0xffff;
+    // one past alarm so the demo shows the controller archive
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    past.setHours(6, 42, 0, 0);
+    encodeArchiveEntry(23, past).forEach((v, i) => (this.input[41 + i] = v));
     this.input[7] = this.input[8] = this.input[9] = 185;
     this.input[19] = 4242;
     // Same configuration as the real unit: CON controller, table v3, electric heater, fw 1.6
@@ -117,11 +124,40 @@ class SimulatedModule {
     this.holding[addr] = value;
   }
 
+  private lastKeys = 0xff;
+  private lastPress = 0;
+
+  /** Remote panel: main screen only; OK/Back = fan ±10 %, up/down = setpoint ±1 °C, like the real one. */
+  private panel(keys: number): Uint8Array {
+    let pressed = keys !== 0xff && keys !== this.lastKeys;
+    this.lastKeys = keys;
+    const now0 = Date.now();
+    if (pressed && now0 - this.lastPress >= PANEL_AWAKE_MS) pressed = false; // first press only wakes the panel
+    if (keys !== 0xff) this.lastPress = now0;
+    if (pressed && keys === keyByte(PanelKey.ok)) this.write(Holding.speedPercent, Math.min(100, this.holding[Holding.speedPercent] + 10));
+    if (pressed && keys === keyByte(PanelKey.back)) this.write(Holding.speedPercent, Math.max(20, this.holding[Holding.speedPercent] - 10));
+    const setpoint = this.holding[Holding.tempSetpoint];
+    if (pressed && keys === keyByte(PanelKey.up)) this.write(Holding.tempSetpoint, Math.min(30 + TEMP_OFFSET, setpoint + 1));
+    if (pressed && keys === keyByte(PanelKey.down)) this.write(Holding.tempSetpoint, Math.max(MIN_TEMP_SETPOINT + TEMP_OFFSET, setpoint - 1));
+    const two = (n: number) => String(n).padStart(2, '0');
+    const now = new Date();
+    const sp = this.holding[Holding.tempSetpoint] - TEMP_OFFSET;
+    const day = ['ВС', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ'][now.getDay()];
+    return encodePanelFrame([
+      `ТУСТ:${sp}°   ТКАН:${Math.round(this.supply)}°`,
+      `Приток:${this.holding[Holding.speedPercent]}%`,
+      this.state === 0 ? '     Выключено' : this.state === 1 ? 'Прогрев' : this.state === 8 ? 'Продувка' : 'Демо-режим',
+      `${two(now.getHours())}:${two(now.getMinutes())}  ${day} ${two(now.getDate())}/${two(now.getMonth() + 1)}/${now.getFullYear()}`,
+    ], Date.now() - this.lastPress < PANEL_AWAKE_MS);
+  }
+
   /** Returns the reply bytes, or null when the real module would stay silent. */
   handle(bytes: Uint8Array): Uint8Array | null {
     const text = new TextDecoder().decode(bytes);
     if (text.startsWith('WF?')) return new TextEncoder().encode('WF,L');
     if (text.startsWith('WF,')) return null;
+
+    if (bytes[8] === 0x49 && bytes[9] === 0x4d) return this.panel(bytes[10]);
 
     const f = bytes.subarray(8); // 8‑byte password prefix
     if (f.length < 8 || f[0] !== 1) return null;

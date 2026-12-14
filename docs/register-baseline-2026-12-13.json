@@ -1,0 +1,38 @@
+{
+  "_about": "Installer (commissioning) configuration of the user's unit, read over Modbus on 2026-12-13 BEFORE the factory reset of 2026-12-14. Controller: Electrotest CON, firmware 1.6, ID 14657, Wi-Fi module VentControl at 192.168.1.112. Values are raw register values (temperatures = °C + 30). Dynamic registers (state, temperatures, outputs, countdowns) were captured while the unit was running and are informative only.",
+  "input_1_40": {
+    "1": 772, "2": 3, "3": 16, "4": 3, "5": 0, "6": 40, "7": 185, "8": 185, "9": 185, "10": 255,
+    "11": 127, "12": 0, "13": 6, "14": 1, "15": 0, "16": 255, "17": 60, "18": 1234, "19": 14657, "20": 0,
+    "21": 95, "22": 65535, "23": 65535, "24": 65535, "25": 41540, "26": 83, "27": 20, "28": 257, "29": 1, "30": 0,
+    "31": 0, "32": 180, "33": 1, "34": 1, "35": 1, "36": 1, "37": 1, "38": 1, "39": 0, "40": 40
+  },
+  "input_41_70": "all 65535 (empty alarm archive)",
+  "input_71": 0,
+  "input_118_145": [1, 255, 255, 255, 255, 255, 65535, 65535, 65535, 0, 263, 257, 257, 122, 40, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535],
+  "holding_1_6": [50, 40, 0, 100, 0, 0],
+  "holding_7_46": "all 65535 (not supported on CON)",
+  "holding_228_248": "all 65535 except 230 = 0",
+  "schedule_holding_56_139": "Mon–Sun: 07:00 off, 21:30 on (other slots empty)",
+  "observed": {
+    "warmup_seconds": 40,
+    "purge_seconds": 10,
+    "min_setpoint_c": 10,
+    "max_setpoint_c": 30,
+    "min_speed_percent": 20,
+    "duct_sensor_type": "NTC10k B3950 (confirmed 2026-12-14: Pt1000 reads 185 = out of range)",
+    "heater": "electric smooth + stages, 1 kW + 1 kW; stage 2 on relay output 2, terminals 7-8",
+    "outputs": "Y1 = electric heater 0-10 V, Y2 = supply fan speed 0-10 V (terminal 16)"
+  },
+  "decoded": {
+    "input_1": "0x0304: controller type 4 = CON, Modbus table v3",
+    "input_2": "3 = electric smooth + stages",
+    "input_3": "16 = firmware 1.6",
+    "input_13_14": "Y1 role 6 = electric, Y2 role 1 = supply speed",
+    "input_17": "60 = max setpoint 30 °C",
+    "input_18": "1234 = Bluetooth/panel password",
+    "input_27": "20 = min speed 20 %",
+    "input_28": "0x0101 = stage 1 = 1 kW, stage 2 = 1 kW",
+    "input_33_38": "1 = none (sensor 3, sensor 4, cooling, recuperator, recirculation, speed config manual)",
+    "input_128_130": "263, 257, 257 — undocumented service values"
+  }
+}

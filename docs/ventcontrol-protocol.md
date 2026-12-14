@@ -57,7 +57,7 @@ Write example (start): `00×8 | 01 10 00 06 00 01 02 00 01 67 f6`
 | 21 | ? (damper / heater power) | 255 while starting, 32 running |
 | 25 | Status bitmask | 40960/41472/41540/41028 … |
 | 32 | Some countdown | 180 → … |
-| 41..70 | unused | 0xFFFF |
+| 41..70 | alarm archive (see below) | 0xFFFF = empty |
 
 ## Controller clock (holding 48..55)
 BCD‑encoded (e.g. `0x20` = 20). Confirmed 2026‑12‑13 against real time.
@@ -118,7 +118,7 @@ Captured from the official app 2026‑12‑13 (credentials masked; capture file 
 
 ## Alarms / system status
 "Статус системы" and "Архив аварий" in the official app send **no extra requests** — they are built from the
-regular polling (input 1..71). The alarm archive is therefore kept by the app itself, not by the controller.
+regular polling (input 1..71). The controller does keep its own archive in input 41–70 (decoded below).
 No alarm was active during captures, so the alarm registers are not identified yet. Candidates: input 12, 15, 20
 (0 = no alarm?), input 25 status bitmask (0xA000 idle, 0xA244 running), input 29..38 (digital inputs?).
 Official app shows the current alarm in the «Статус системы» line under the dial (e.g. «Авария! Угроза замораживания
@@ -150,3 +150,45 @@ Our unit has no recirculation damper: input 37 (recirculation type) = 1 «Нет
   The app shows a 60 s time‑weighted average. Measured 2026‑12‑13 at supply 10 °C / setpoint 10 °C: 25 % ≈ 0.25 kW.
 - The controller has **no airflow measurement**. The app estimates airflow as rated airflow at 100 % (entered by the
   user from the unit's passport) × fan output %.
+
+## Controller alarm archive (input 41–70) — decoded 2026‑12‑14
+10 entries × 3 registers, newest appended, 0xFFFF = empty. Entry:
+- reg A: high byte = hour (BCD), low byte = archive code = **state code − 12** (14 → state 26 «Защита калорифера»)
+- reg B: high byte = day (BCD), low byte = minute (BCD)
+- reg C: high byte = year − 2000 (BCD), low byte = month (BCD)
+Example: `14, 0x1414, 0x2612` → «Защита калорифера» 14.12.2026 00:14.
+(Only code 14 observed so far; the −12 offset is inferred from it.)
+
+## Engineering menu over Wi‑Fi (official app hidden panel)
+The app sends `00×8 | 'IM' | key` (key 0xFF = none, 0xFE/0xFD/0xFB… = buttons, active‑low) and gets a 95‑byte frame
+`01 04 5A | 90 bytes | CRC` = the controller's panel screen (text + values + clock). While this panel is open the module
+answers every other request with `00 46 80 42` (busy) — even `WF?`. Menu layout: see `controller-engineering-menu.md`.
+
+### Panel frame format (decoded 2026‑12‑14 from vent-now / vent-service captures)
+- Payload = 45 big‑endian words with swapped bytes: swap each byte pair first.
+- After swapping: bytes 0–31 and 42–89 = 80 characters = 4 lines × 20 (HD44780 Cyrillic ROM: 0xA0.. = Б Г Ё Ж …,
+  Latin look‑alikes for А В Е К М Н О Р С Т Х), 0x04 = «°», 0x05 = «:», 0x80 = blank. Bytes 32–41 = status block (clock).
+- Key byte = held buttons, active‑low: bit0 0xFE (purpose unknown; tap and ~2 s hold did nothing visible), bit1 0xFD OK/+ (on «Выключено»: the 2nd OK press opens the menu),
+  bit2 0xFB Back/− («Применить настр. и выйти из меню?»), bit3 0xF7 up (main screen: setpoint +; menu: previous),
+  bit4 0xEF down (main screen: setpoint −; menu: next). OK/Back on the main screen = supply fan ±.
+  Menu entry: unit off, hold OK (confirmed by the owner 2026‑12‑14).
+- The official app sends the held state ~10×/s while the finger is down, so a network stall extends the hold and the
+  controller auto‑repeats. VentHub sends a tap as one held frame followed by 0xFF.
+- Modbus is free again ~250 ms after the last IM frame.
+- Status byte (swapped body byte 32): bit 1 = panel awake (backlight), bit 0 = key click, bit 3 seen while the unit runs
+  (0x18 asleep / 0x1A awake when running; 0x10 / 0x12 when off).
+- The panel falls asleep **10 s** after the last press (measured 3× live: 10.05–10.19 s). A press on a sleeping panel
+  only wakes it (verified: setpoint unchanged). VentHub wakes it first and waits for the awake bit, and does not press
+  during the last second before the timeout.
+- Verified live 2026‑12‑14: one held frame followed by 0xFF = exactly one step (▲ setpoint 10 → 11, ▼ 11 → 10).
+- VentHub (since 2026‑12‑14) sends panel frames only on presses (+ two screen re‑reads at 0.4 s / 1.6 s and a
+  "Refresh" button), not continuously. Between presses the module is free, so after every press the app reads the
+  registers and lists configuration registers that differ from the state when the panel was opened.
+- **Why one tap sometimes gave several steps (capture 2026‑12‑14, 15:11):** the module keeps a button pressed until the
+  next frame. VentHub sent "released" only after the reply to "pressed"; a lost Wi‑Fi packet (TCP retransmit after
+  0.4 s) delayed that reply to 0.7 s → the controller auto‑repeated (menu item 7 → 4). In the menu auto‑repeat starts
+  after ~0.3 s.
+- Fix (verified live): write "pressed" and, 30–100 ms later, "released" **without waiting for the reply** — exactly one
+  step every time. Both frames in **one** TCP segment do NOT work (module ignores the packet). The module answers one or
+  two frames; VentHub closes the connection after such a press so a late reply cannot be mistaken for the next answer.
+- On «Выключено» the arrows do nothing (setpoint unchanged); they change the setpoint only while the unit runs.

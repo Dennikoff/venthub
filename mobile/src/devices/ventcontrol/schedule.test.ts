@@ -110,3 +110,12 @@ test('power action (code 4) as set in the official app', async () => {
   assert.equal(b, 0x0503);
   assert.deepEqual(decodeEvent(a, b), e);
 });
+
+test('erased slots (0xFFFF after factory reset) decode as empty', async () => {
+  const { decodeEvent, decodeSchedule, hasActiveEvents, SCHEDULE_REGS, Action: A } = await import('./schedule');
+  const empty = { action: A.none, value: null, hour: 0, minute: 0 };
+  assert.deepEqual(decodeEvent(0xffff, 0xffff), empty);
+  assert.deepEqual(decodeEvent(0xff01, 0x6565), empty); // invalid time
+  const s = decodeSchedule(new Array(SCHEDULE_REGS).fill(0xffff));
+  assert.equal(hasActiveEvents(s), false);
+});

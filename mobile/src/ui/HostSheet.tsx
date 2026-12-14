@@ -15,6 +15,7 @@ export function HostSheet(props: {
   onSave: (h: string) => void;
   onSetup: (start: 'search' | 'reset') => void;
   onResetWifi: () => void;
+  onPanel: () => void;
   onDemo: () => void;
   ratedAirflow: number | null;
   onSaveRatedAirflow: (v: number | null) => void;
@@ -160,6 +161,7 @@ export function HostSheet(props: {
           <View style={styles.actions}>
             <SheetAction c={c} icon="magnify" label={t('Найти модуль в сети')} onPress={() => props.onSetup('search')} />
             <SheetAction c={c} icon="wifi-plus" label={t('Подключить новый модуль')} onPress={() => props.onSetup('reset')} />
+            <SheetAction c={c} icon="remote" label={t('Пульт контроллера')} onPress={props.onPanel} />
             <SheetAction c={c} icon="test-tube" label={t('Демо‑режим')} onPress={props.onDemo} />
             <SheetAction c={c} icon="wifi-refresh" label={t('Сбросить Wi‑Fi модуля')} danger onPress={props.onResetWifi} />
           </View>

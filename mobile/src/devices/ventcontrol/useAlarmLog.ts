@@ -19,8 +19,8 @@ export function activeAlarms(s: VentStatus | null): string[] {
 }
 
 /**
- * The controller keeps no history (the official app builds its «Архив аварий» itself),
- * so we log every alarm the moment polling first sees it — while the app is open.
+ * Phone‑side log, in addition to the controller's own archive (alarmArchive.ts): it also
+ * catches filter/pump flag alarms, which the archive does not record. Only while the app is open.
  */
 export function useAlarmLog(host: string, status: VentStatus | null) {
   const key = `ventcontrol.alarmLog.${host}`;

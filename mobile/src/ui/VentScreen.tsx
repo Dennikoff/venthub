@@ -35,6 +35,7 @@ import {
   type IconName,
 } from "./components";
 import { HostSheet } from "./HostSheet";
+import { PanelSheet } from "./PanelSheet";
 import { SetupSheet, type SetupStart } from "./SetupSheet";
 import { StatusSheet } from "./StatusSheet";
 import { font, icon, radius, space, useColors, type Colors } from "./theme";
@@ -82,13 +83,14 @@ export function VentScreen({
   const [sheet, setSheet] = useState(false);
   const [setup, setSetup] = useState<SetupStart | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const openSetup = (start: SetupStart) => {
     tap();
     setSheet(false);
     // iOS cannot present a second sheet while the first one is dismissing
     setTimeout(() => setSetup(start), 450);
   };
-  const vc = useVentControl(host);
+  const vc = useVentControl(host, panelOpen);
   const sch = useSchedule(host, vc.withClient);
   const alarms = useAlarmLog(host, vc.status);
   const airflow = useAirflowSetting(host);
@@ -96,6 +98,23 @@ export function VentScreen({
   const online = vc.connection === "online";
   const rediscovering = useAutoRediscover(host, vc.connection, onChangeHost);
   const demo = host === DEMO_HOST;
+
+  const openPanel = () => {
+    Alert.alert(
+      t('Открыть пульт контроллера?'),
+      t('Это настройки монтажника. Неверные значения (тип нагревателя, датчики, выходы, «По умолчанию») могут вывести установку в аварию. Меняйте их только если знаете, что делаете.'),
+      [
+        { text: t('Отмена'), style: "cancel" },
+        {
+          text: t('Открыть'),
+          onPress: () => {
+            setSheet(false);
+            setTimeout(() => setPanelOpen(true), 450);
+          },
+        },
+      ],
+    );
+  };
 
   const resetWifi = () => {
     if (demo) {
@@ -371,6 +390,7 @@ export function VentScreen({
         }}
         onSetup={openSetup}
         onResetWifi={resetWifi}
+        onPanel={openPanel}
         onDemo={() => {
           setSheet(false);
           onChangeHost(DEMO_HOST);
@@ -380,6 +400,8 @@ export function VentScreen({
         langPref={langPref}
         onChangeLangPref={onChangeLangPref}
       />
+
+      <PanelSheet visible={panelOpen} withClient={vc.withClient} onClose={() => setPanelOpen(false)} />
 
       <StatusSheet
         visible={statusOpen}
@@ -563,9 +585,9 @@ function Content({
         </Card>
         <Card style={styles.metric}>
           <MaterialCommunityIcons
-            name={s.heaterOn || (vc.heaterAvg ?? 0) > 0 ? "fire" : "fire-off"}
+            name="fire"
             size={icon.lg}
-            color={s.heaterOn ? c.heat : (vc.heaterAvg ?? 0) > 0 ? c.warning : c.muted}
+            color={s.heaterOn ? c.heat : c.muted}
           />
           <Text
             style={[styles.metricValue, { color: c.foreground }]}

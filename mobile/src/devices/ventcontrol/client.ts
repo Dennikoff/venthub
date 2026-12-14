@@ -20,6 +20,7 @@ import {
   writeRegister,
   writeRegisters,
 } from './protocol';
+import { panelFrameLength, panelRequest, parsePanelScreen, type PanelScreen } from './panel';
 import { CLOCK_BLOCK, decodeClock, encodeClock } from './clock';
 import { SCHEDULE_BLOCKS, SCHEDULE_START, decodeSchedule, encodeSchedule, type Schedule } from './schedule';
 import { accessPointCommand, clientModeCommand, parseWifiReply, wifiQuery, wifiReplyLength, type WifiSettings } from './wifi';
@@ -35,6 +36,8 @@ export interface Connection {
 export type Connector = (host: string, port: number, connectTimeoutMs?: number) => Promise<Connection>;
 
 export class TimeoutError extends Error {}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One request/response: how to send it, when the reply is complete, how to read it. */
 export interface Exchange<T> {
@@ -68,6 +71,8 @@ export class VentControlClient {
   private buf = new Uint8Array(0);
   private pending: Pending | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Raw reader used by panelPress (several replies to pipelined frames). */
+  private collector: (() => void) | null = null;
 
   constructor(
     private readonly connector: Connector,
@@ -138,6 +143,61 @@ export class VentControlClient {
       throw new Error(t('Контроллер сохранил расписание не так, как отправлено'));
     }
     return back;
+  }
+
+  /**
+   * One remote‑panel exchange: report which buttons are held (0xFF = none), get the screen.
+   * Never retried when a button is held — a repeated frame is a repeated key press.
+   */
+  panel(keys: number): Promise<PanelScreen> {
+    return this.exchange({ bytes: panelRequest(keys), frameLength: panelFrameLength, parse: parsePanelScreen, retry: keys === 0xff });
+  }
+
+  /**
+   * One short panel press that does not depend on Wi‑Fi delays. The module keeps a button
+   * pressed until the next frame, so waiting for the reply before sending "released" made a
+   * lost packet into a 0.7 s hold and the controller auto‑repeated (7 → 4 in the menu,
+   * capture 2026‑12‑14). Here "pressed" and, `gapMs` later, "released" are written without
+   * waiting; the module handles both (verified live: exactly one menu step at 30 and 100 ms).
+   * Returns the last screen received (null if none). The connection is closed afterwards, so
+   * a late reply cannot be taken for the answer to the next request.
+   */
+  panelPress(keys: number, gapMs = 40, collectMs = 600): Promise<PanelScreen | null> {
+    return this.enqueue(async () => {
+      const conn = await this.connection();
+      this.buf = new Uint8Array(0);
+      let last: PanelScreen | null = null;
+      let frames = 0;
+      this.collector = () => {
+        for (;;) {
+          if (this.buf.length >= 2 && this.buf[0] === 0x00 && this.buf[1] === 0x46) {
+            if (this.buf.length < 4) return;
+            this.buf = this.buf.slice(4); // busy
+            continue;
+          }
+          if (this.buf.length < 95) return;
+          try {
+            last = parsePanelScreen(this.buf.slice(0, 95));
+            frames++;
+            this.buf = this.buf.slice(95);
+          } catch {
+            this.buf = new Uint8Array(0); // garbage: give up on this burst
+            return;
+          }
+        }
+      };
+      try {
+        conn.write(panelRequest(keys));
+        await pause(gapMs);
+        conn.write(panelRequest(0xff));
+        const t0 = Date.now();
+        while (Date.now() - t0 < collectMs && frames < 2) await pause(20);
+      } finally {
+        this.collector = null;
+        this.drop(new Error('panel press done'));
+      }
+      return last;
+    });
   }
 
   readWifi(): Promise<WifiSettings> {
@@ -231,6 +291,10 @@ export class VentControlClient {
     merged.set(this.buf);
     merged.set(chunk, this.buf.length);
     this.buf = merged;
+    if (this.collector) {
+      this.collector();
+      return;
+    }
     const p = this.pending;
     if (!p) return;
     try {

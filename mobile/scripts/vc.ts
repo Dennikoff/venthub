@@ -5,9 +5,10 @@
 //   npm run vc -- 192.168.1.112 speed 60
 //   npm run vc -- 192.168.1.112 temp 12
 //   npm run vc -- 192.168.1.112 schedule
-//   npm run vc -- 192.168.1.112 wifi | scan | scan-all | clock | sync-clock
+//   npm run vc -- 192.168.1.112 wifi | scan | scan-all | clock | sync-clock | alarms
 import net from 'node:net';
 import { Connector, VentControlClient } from '../src/devices/ventcontrol/client';
+import { decodeAlarmArchive } from '../src/devices/ventcontrol/alarmArchive';
 import { scanSubnet } from '../src/devices/ventcontrol/discovery';
 import { DAY_NAMES, dayEvents, describeEvent, formatTime } from '../src/devices/ventcontrol/schedule';
 
@@ -34,6 +35,12 @@ async function main() {
   const [host = '192.168.1.112', cmd, arg] = process.argv.slice(2);
   const vc = new VentControlClient(nodeConnector, host);
   try {
+    if (cmd === 'alarms') {
+      const log = decodeAlarmArchive((await vc.readRaw()).input);
+      if (!log.length) console.log('архив аварий пуст');
+      for (const e of log) console.log(e.at?.toLocaleString('ru-RU') ?? '—', ' ', e.text ?? `код ${e.code}`);
+      return;
+    }
     if (cmd === 'start') await vc.start();
     else if (cmd === 'stop') await vc.stop();
     else if (cmd === 'speed') await vc.setSpeed(Number(arg));

@@ -178,6 +178,7 @@ export class ModbusError extends Error {}
  */
 export function expectedLength(buf: Uint8Array): number | null {
   if (buf.length < 2) return null;
+  if (buf[0] === 0x00 && buf[1] === 0x46) return 4; // module busy: remote panel in use
   const fc = buf[1];
   if (fc & 0x80) return 5;
   if (fc === FC_READ_HOLDING || fc === FC_READ_INPUT) return buf.length >= 3 ? 3 + buf[2] + 2 : null;
@@ -187,6 +188,7 @@ export function expectedLength(buf: Uint8Array): number | null {
 
 /** Validates a complete response frame and returns register values (empty for writes). */
 export function parseResponse(frame: Uint8Array, req: Request): number[] {
+  if (frame[0] === 0x00 && frame[1] === 0x46) throw new ModbusError('Модуль занят: открыт пульт');
   const body = frame.subarray(0, frame.length - 2);
   const crc = frame[frame.length - 2] | (frame[frame.length - 1] << 8);
   if (crc16(body) !== crc) throw new ModbusError('CRC mismatch');

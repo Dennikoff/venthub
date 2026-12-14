@@ -85,8 +85,26 @@ export type Schedule = ScheduleEvent[][];
 const fromBcd = (b: number) => (b >> 4) * 10 + (b & 0x0f);
 const toBcd = (n: number) => ((Math.floor(n / 10) % 10) << 4) | n % 10;
 
+const isBcd = (b: number) => (b >> 4) <= 9 && (b & 0x0f) <= 9;
+
+/** Highest action code the controller knows; 0xFF is what erased (factory reset) EEPROM reads as. */
+const MAX_ACTION = Action.recircMin;
+
 export function decodeEvent(a: number, b: number): ScheduleEvent {
   const valueByte = a >> 8;
+  const action = a & 0xff;
+  const minuteByte = b >> 8;
+  const hourByte = b & 0xff;
+  // Erased/garbage slot (e.g. 0xFFFF after a factory reset): treat as an empty event.
+  if (
+    action > MAX_ACTION ||
+    !isBcd(minuteByte) ||
+    !isBcd(hourByte) ||
+    fromBcd(minuteByte) > 59 ||
+    fromBcd(hourByte) > 23
+  ) {
+    return { action: Action.none, value: null, hour: 0, minute: 0 };
+  }
   return {
     action: a & 0xff,
     value: valueByte === 0xff ? null : valueByte,

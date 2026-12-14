@@ -13,9 +13,14 @@ export type Connection = 'none' | 'connecting' | 'online' | 'offline';
 
 /**
  * Polls the unit while the app is in the foreground and exposes commands.
- * Mount with `key={host}` so state resets when the host changes.
+ * Mount with `key={host}` so state resets when the host changes. `paused` stops polling
+ * (used while the remote panel is open).
  */
-export function useVentControl(host: string) {
+export function useVentControl(host: string, paused = false) {
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
   const [status, setStatus] = useState<VentStatus | null>(null);
   const [connection, setConnection] = useState<Connection>(host ? 'connecting' : 'none');
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +63,8 @@ export function useVentControl(host: string) {
     let active = AppState.currentState === 'active';
     const loop = async () => {
       if (!active || clientRef.current !== client) return;
-      await refresh();
+      // the remote panel owns the module while it is open (Modbus gets «busy» replies)
+      if (!pausedRef.current) await refresh();
       timer = setTimeout(loop, POLL_MS);
     };
     loop();
